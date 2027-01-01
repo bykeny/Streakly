@@ -36,7 +36,7 @@ jobs:
 
       - name: Terraform Init (Offline Validation)
         id: init_offline
-        run: terraform init -backend=false
+        run: terraform init -backend=false -upgrade
         working-directory: terraform
 
       - name: Terraform Validate
@@ -56,7 +56,7 @@ jobs:
       - name: Terraform Init (Remote Backend)
         id: init
         if: steps.azure_login.outcome == 'success'
-        run: terraform init -reconfigure
+        run: terraform init -reconfigure -upgrade
         working-directory: terraform
 
       - name: Terraform Plan
