@@ -16,17 +16,20 @@ namespace HabitGoalTrackerApp.Controllers
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly SignInManager<ApplicationUser> _signInManager;
         private readonly IProfileService _profileService;
+        private readonly IApiTokenService _apiTokenService;
         private readonly IWebHostEnvironment _environment;
 
         public ProfileController(
             UserManager<ApplicationUser> userManager,
             SignInManager<ApplicationUser> signInManager,
             IProfileService profileService,
+            IApiTokenService apiTokenService,
             IWebHostEnvironment environment)
         {
             _userManager = userManager;
             _signInManager = signInManager;
             _profileService = profileService;
+            _apiTokenService = apiTokenService;
             _environment = environment;
         }
 
@@ -208,6 +211,43 @@ namespace HabitGoalTrackerApp.Controllers
             }
 
             return View(model);
+        }
+
+        // GET: profile/api-keys
+        [Route("profile/api-keys")]
+        [HttpGet]
+        public async Task<IActionResult> ApiKeys()
+        {
+            var userId = _userManager.GetUserId(User)!;
+            var tokens = await _apiTokenService.GetUserTokensAsync(userId);
+            ViewBag.BaseUrl = $"{Request.Scheme}://{Request.Host}";
+            return View(tokens);
+        }
+
+        // POST: profile/api-keys/create
+        [Route("profile/api-keys/create")]
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> CreateApiKey(string name, string[] scopes, int? expiresInDays = 90)
+        {
+            var userId = _userManager.GetUserId(User)!;
+            var (_, plaintext) = await _apiTokenService.CreateTokenAsync(userId, name, scopes ?? ["read"], expiresInDays);
+            TempData["NewApiToken"] = plaintext;
+            TempData["SuccessMessage"] = "API token created. Copy it now — it will not be shown again.";
+            return RedirectToAction(nameof(ApiKeys));
+        }
+
+        // POST: profile/api-keys/revoke/5
+        [Route("profile/api-keys/revoke/{id}")]
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> RevokeApiKey(int id)
+        {
+            var userId = _userManager.GetUserId(User)!;
+            var revoked = await _apiTokenService.RevokeTokenAsync(id, userId);
+            TempData[revoked ? "SuccessMessage" : "ErrorMessage"] =
+                revoked ? "API token revoked." : "Token not found or already revoked.";
+            return RedirectToAction(nameof(ApiKeys));
         }
 
         private static ProfileViewModel MapToViewModel(ApplicationUser user) => new()

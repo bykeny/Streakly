@@ -1,0 +1,164 @@
+@model List<HabitGoalTrackerApp.Models.ApiToken>
+
+@{
+    ViewData["Title"] = "API Keys & MCP";
+    var newToken = TempData["NewApiToken"] as string;
+    var baseUrl = ViewBag.BaseUrl as string ?? "http://localhost:5032";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h1 class="h2 mb-1">API Keys &amp; MCP Server</h1>
+        <p class="text-muted mb-0">Connect external AI agents (Claude, Cursor, VS Code) or REST clients to your Streakly data</p>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="/scalar/v1" target="_blank" rel="noopener" class="btn btn-outline-primary">
+            <i class="fa-solid fa-book me-1"></i>API Docs (Scalar)
+        </a>
+        <a asp-action="Index" class="btn btn-outline-secondary">Back to Profile</a>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(newToken))
+{
+    <div class="alert alert-warning border-warning">
+        <h6 class="fw-bold mb-2"><i class="fa-solid fa-triangle-exclamation me-2"></i>Copy your new Personal Access Token now</h6>
+        <p class="small mb-2">For security, Streakly stores only a SHA-256 hash. You will not be able to view this token again.</p>
+        <div class="input-group">
+            <input type="text" class="form-control font-monospace" id="newTokenInput" value="@newToken" readonly />
+            <button type="button" class="btn btn-primary" onclick="navigator.clipboard.writeText(document.getElementById('newTokenInput').value); this.textContent='Copied!';">
+                Copy
+            </button>
+        </div>
+    </div>
+}
+
+<div class="row g-4">
+    <div class="col-lg-5">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0"><i class="fa-solid fa-plus me-2"></i>Create New Token</h5>
+            </div>
+            <div class="card-body">
+                <form asp-action="CreateApiKey" method="post">
+                    @Html.AntiForgeryToken()
+                    <div class="mb-3">
+                        <label class="form-label" for="tokenName">Token Name</label>
+                        <input type="text" class="form-control" id="tokenName" name="name" placeholder="e.g. Claude Desktop MCP" required maxlength="100" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label d-block">Scopes</label>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="scopes" value="read" id="scopeRead" checked />
+                            <label class="form-check-label" for="scopeRead"><code>read</code> — Read habits, goals, journal search, insights</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="scopes" value="write" id="scopeWrite" />
+                            <label class="form-check-label" for="scopeWrite"><code>write</code> — Log/unlog habit completions via REST API</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="scopes" value="mcp" id="scopeMcp" checked />
+                            <label class="form-check-label" for="scopeMcp"><code>mcp</code> — Access <code>/mcp</code> Streamable HTTP server</label>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="expiresInDays">Expiration</label>
+                        <select class="form-select" id="expiresInDays" name="expiresInDays">
+                            <option value="30">30 days</option>
+                            <option value="90" selected>90 days</option>
+                            <option value="365">1 year</option>
+                            <option value="0">Never</option>
+                        </select>
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">Generate Token</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-7">
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="card-title mb-0"><i class="fa-solid fa-key me-2"></i>Your Tokens</h5>
+            </div>
+            <div class="card-body">
+                @if (!Model.Any())
+                {
+                    <p class="text-muted mb-0">No Personal Access Tokens yet.</p>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Prefix</th>
+                                    <th>Scopes</th>
+                                    <th>Status</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var t in Model)
+                                {
+                                    var active = t.IsActive(DateTime.UtcNow);
+                                    <tr>
+                                        <td>
+                                            <div class="fw-semibold">@t.Name</div>
+                                            <small class="text-muted">Created @t.CreatedAt.ToString("MMM dd, yyyy")</small>
+                                        </td>
+                                        <td><code>@t.Prefix…</code></td>
+                                        <td>@foreach (var s in t.GetScopes()) { <span class="badge bg-light text-dark border me-1">@s</span> }</td>
+                                        <td>
+                                            @if (t.RevokedAt != null)
+                                            {
+                                                <span class="badge bg-danger">Revoked</span>
+                                            }
+                                            else if (!active)
+                                            {
+                                                <span class="badge bg-secondary">Expired</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge bg-success">Active</span>
+                                            }
+                                        </td>
+                                        <td class="text-end">
+                                            @if (t.RevokedAt == null)
+                                            {
+                                                <form asp-action="RevokeApiKey" asp-route-id="@t.Id" method="post" class="d-inline">
+                                                    @Html.AntiForgeryToken()
+                                                    <button type="submit" class="btn btn-sm btn-outline-danger">Revoke</button>
+                                                </form>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0"><i class="fa-solid fa-plug me-2"></i>Connect an MCP Client</h5>
+            </div>
+            <div class="card-body">
+                <p class="small text-muted mb-2">Add this server block to your MCP client configuration (Claude Desktop, Cursor, VS Code, or Antigravity):</p>
+                <pre class="bg-dark text-light p-3 rounded-3 small mb-0"><code>{
+  "mcpServers": {
+    "streakly": {
+      "url": "@baseUrl/mcp",
+      "headers": {
+        "Authorization": "Bearer stk_YOUR_TOKEN_HERE"
+      }
+    }
+  }
+}</code></pre>
+            </div>
+        </div>
+    </div>
+</div>

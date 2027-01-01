@@ -1,15 +1,22 @@
+using System.Security.Claims;
+using System.Threading.RateLimiting;
+using HabitGoalTrackerApp.Authentication;
 using HabitGoalTrackerApp.Data;
+using HabitGoalTrackerApp.Endpoints;
 using HabitGoalTrackerApp.Models;
 using HabitGoalTrackerApp.Services.AI;
+using HabitGoalTrackerApp.Services.Background;
 using HabitGoalTrackerApp.Services.Implementation;
 using HabitGoalTrackerApp.Services.Interfaces;
 using HabitGoalTrackerApp.Services.ML;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Pgvector.EntityFrameworkCore;
+using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -48,6 +55,7 @@ else
 }
 
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
+builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddMemoryCache();
 builder.Services.AddDistributedMemoryCache();
@@ -91,6 +99,54 @@ builder.Services.ConfigureApplicationCookie(options =>
 });
 
 builder.Services.AddControllersWithViews();
+builder.Services.AddOpenApi();
+
+// Register Personal Access Token authentication scheme alongside Identity cookies
+builder.Services.AddAuthentication()
+    .AddScheme<AuthenticationSchemeOptions, PatAuthenticationHandler>(PatAuthenticationHandler.SchemeName, _ => { });
+
+// Authorization policies for REST API v1 and MCP Server
+builder.Services.AddAuthorizationBuilder()
+    .AddPolicy("ApiAccess", policy => policy
+        .AddAuthenticationSchemes(IdentityConstants.ApplicationScheme, PatAuthenticationHandler.SchemeName)
+        .RequireAuthenticatedUser())
+    .AddPolicy("ApiWrite", policy => policy
+        .AddAuthenticationSchemes(IdentityConstants.ApplicationScheme, PatAuthenticationHandler.SchemeName)
+        .RequireAssertion(ctx =>
+            ctx.User.Identity?.IsAuthenticated == true &&
+            (ctx.User.Identity.AuthenticationType != PatAuthenticationHandler.SchemeName ||
+             ctx.User.HasClaim("scope", "write"))))
+    .AddPolicy("McpAccess", policy => policy
+        .AddAuthenticationSchemes(PatAuthenticationHandler.SchemeName)
+        .RequireAuthenticatedUser()
+        .RequireClaim("scope", "mcp"));
+
+// Rate limiting for expensive AI / semantic search / MCP endpoints
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("ai-endpoints", httpContext =>
+    {
+        var partitionKey = httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? httpContext.Connection.RemoteIpAddress?.ToString()
+            ?? "anonymous";
+
+        return RateLimitPartition.GetSlidingWindowLimiter(partitionKey, _ => new SlidingWindowRateLimiterOptions
+        {
+            PermitLimit = 20,
+            Window = TimeSpan.FromMinutes(1),
+            SegmentsPerWindow = 4,
+            QueueLimit = 0
+        });
+    });
+});
+
+// Register Streakly MCP Server over Streamable HTTP
+builder.Services.AddMcpServer()
+    .WithHttpTransport()
+    .WithToolsFromAssembly()
+    .WithResourcesFromAssembly()
+    .WithPromptsFromAssembly();
 
 // Configure email settings
 var emailSettings = builder.Configuration.GetSection("EmailSettings").Get<EmailSettings>() ?? new EmailSettings();
@@ -108,6 +164,9 @@ builder.Services.AddScoped<IInsightsService, InsightsService>();
 builder.Services.AddScoped<IProfileService, ProfileService>();
 builder.Services.AddScoped<IHabitRiskPredictionService, HabitRiskPredictionService>();
 builder.Services.AddScoped<IGoalForecastService, GoalForecastService>();
+builder.Services.AddScoped<IApiTokenService, ApiTokenService>();
+builder.Services.AddScoped<INotificationDispatchService, NotificationDispatchService>();
+builder.Services.AddHostedService<NotificationSchedulerService>();
 builder.Services.AddScoped<DemoDataSeeder>();
 
 var app = builder.Build();
@@ -128,6 +187,7 @@ app.UseRouting();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 // Serve dynamically uploaded files (e.g., profile images)
 app.UseStaticFiles();
@@ -152,6 +212,16 @@ app.MapControllerRoute(
 
 // Enable attribute routing
 app.MapControllers();
+
+// OpenAPI + Scalar interactive documentation + Minimal API v1
+app.MapOpenApi();
+app.MapScalarApiReference(options => options.WithTitle("Streakly API v1"));
+app.MapStreaklyApiV1();
+
+// Streakly MCP Server endpoint (Streamable HTTP, PAT-authenticated)
+app.MapMcp("/mcp")
+    .RequireAuthorization("McpAccess")
+    .RequireRateLimiting("ai-endpoints");
 
 using (var scope = app.Services.CreateScope())
 {

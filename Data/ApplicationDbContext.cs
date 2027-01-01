@@ -21,6 +21,7 @@ namespace HabitGoalTrackerApp.Data
         public DbSet<JournalEntry> JournalEntries { get; set; }
         public DbSet<CoachConversation> CoachConversations { get; set; }
         public DbSet<CoachMessage> CoachMessages { get; set; }
+        public DbSet<ApiToken> ApiTokens { get; set; }
 
         protected override void OnModelCreating(ModelBuilder builder)
         {
@@ -95,6 +96,16 @@ namespace HabitGoalTrackerApp.Data
                 .WithMany(c => c.Messages)
                 .HasForeignKey(m => m.ConversationId)
                 .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<ApiToken>()
+                .HasOne(t => t.User)
+                .WithMany()
+                .HasForeignKey(t => t.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<ApiToken>()
+                .HasIndex(t => t.TokenHash)
+                .IsUnique();
 
             // Dual vector mapping: native pgvector on PostgreSQL, float[] converter on InMemory
             if (Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL")

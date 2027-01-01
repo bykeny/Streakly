@@ -4,6 +4,7 @@ using HabitGoalTrackerApp.Services.AI;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace HabitGoalTrackerApp.Controllers;
 
@@ -50,6 +51,7 @@ public class CoachController : Controller
     [Route("coach/stream")]
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [EnableRateLimiting("ai-endpoints")]
     public async Task Stream([FromBody] CoachMessageRequest request, CancellationToken cancellationToken)
     {
         var userId = _userManager.GetUserId(User)!;
