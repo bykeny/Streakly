@@ -1,0 +1,434 @@
+@using System.Text.Json
+@using HabitGoalTrackerApp.Models
+@using HabitGoalTrackerApp.Services.AI
+
+@{
+    ViewData["Title"] = "Coach";
+    var conversations = ViewBag.Conversations as List<CoachConversation> ?? new();
+    var active = ViewBag.ActiveConversation as CoachConversation;
+    var aiStatus = ViewBag.AiStatus as AiStatusInfo;
+    var isOnline = aiStatus?.IsChatConfigured == true;
+    var jsonOpts = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+
+    string HumanToolLabel(string? toolName, string? fallback) => toolName switch
+    {
+        "get_today_habits" => "Checked today's habits",
+        "get_habit_risk_scores" => "Reviewed skip patterns",
+        "search_journal_semantically" => "Searched your journal",
+        "get_goal_forecasts" => "Checked goal pace",
+        "propose_habit_check_in" => "Suggested a check-in",
+        "propose_new_habit" => "Suggested a new habit",
+        _ => string.IsNullOrWhiteSpace(fallback) ? "Checked your data" : fallback
+    };
+}
+
+<div class="row g-3">
+    <!-- Conversations Sidebar (collapsible on mobile so chat stays first!) -->
+    <div class="col-lg-3">
+        <div class="d-flex d-lg-none justify-content-between align-items-center mb-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#coachHistoryCollapse" aria-expanded="false" aria-controls="coachHistoryCollapse">
+                <i class="fa-regular fa-clock" aria-hidden="true"></i>
+                <span>Past chats</span>
+            </button>
+            <a asp-controller="Coach" asp-action="Index" class="btn btn-sm btn-primary">
+                <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                <span>New chat</span>
+            </a>
+        </div>
+
+        <div class="collapse d-lg-block" id="coachHistoryCollapse">
+            <div class="bento-card p-3 d-flex flex-column coach-chats-panel">
+                <div class="d-none d-lg-flex justify-content-between align-items-center mb-3">
+                    <span class="fw-semibold small" style="color: var(--text-primary);">Past chats</span>
+                    <a asp-controller="Coach" asp-action="Index" class="btn btn-sm btn-outline-secondary">
+                        <i class="fa-solid fa-plus" aria-hidden="true"></i><span>New</span>
+                    </a>
+                </div>
+
+                <div class="d-flex flex-column gap-1 flex-grow-1 overflow-auto" id="conversationList">
+                    @if (!conversations.Any())
+                    {
+                        <div class="text-center py-4 small" id="noConversationsMsg" style="color: var(--text-muted);">
+                            Your conversations will appear here.
+                        </div>
+                    }
+                    @foreach (var conv in conversations)
+                    {
+                        var isSelected = active?.Id == conv.Id;
+                        <div class="d-flex align-items-center justify-content-between px-2 py-2 rounded-3 conv-item @(isSelected ? "selected" : "")"
+                             data-conv-id="@conv.Id"
+                             style="background: @(isSelected ? "var(--coach-soft)" : "transparent"); border: 1px solid @(isSelected ? "var(--coach-border)" : "transparent");">
+                            <a asp-controller="Coach" asp-action="Index" asp-route-id="@conv.Id"
+                               class="text-decoration-none text-truncate flex-grow-1 small fw-medium"
+                               style="color: @(isSelected ? "var(--text-primary)" : "var(--text-secondary)");">
+                                @conv.Title
+                            </a>
+                            <form asp-controller="Coach" asp-action="Delete" asp-route-id="@conv.Id" method="post" class="ms-2 flex-shrink-0">
+                                @Html.AntiForgeryToken()
+                                <button type="submit" class="btn btn-sm p-1 border-0 bg-transparent" style="color: var(--text-muted);" title="Delete chat" aria-label="Delete chat">
+                                    <i class="fa-regular fa-trash-can fa-xs" aria-hidden="true"></i>
+                                </button>
+                            </form>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Chat Area -->
+    <div class="col-lg-9">
+        <div class="bento-card p-0 d-flex flex-column w-100 overflow-hidden coach-studio-card" style="height: calc(100vh - 104px); min-height: 520px;">
+            <div class="px-3 px-sm-4 py-3 d-flex justify-content-between align-items-center gap-2 flex-wrap" style="border-bottom: 1px solid var(--border-subtle);">
+                <div style="min-width: 0; flex: 1 1 0%;">
+                    <h1 class="h6 fw-bold mb-0">Personal Coach</h1>
+                    <div class="small text-truncate" style="color: var(--text-muted);">
+                        Ask about your habits, goals, or journal reflections
+                    </div>
+                </div>
+                <span class="pill @(isOnline ? "pill-success" : "pill-warning") flex-shrink-0" style="font-size: 0.72rem;">
+                    <span style="width: 6px; height: 6px; border-radius: 50%; background: currentColor;" aria-hidden="true"></span>
+                    <span>@(isOnline ? "Online" : "Offline mode")</span>
+                </span>
+            </div>
+
+            <div class="flex-grow-1 overflow-auto p-3 p-sm-4" id="chatMessages">
+                @if (active == null || !active.Messages.Any())
+                {
+                    <div class="text-center py-4 py-sm-5 mx-auto" id="emptyState" style="max-width: 560px;">
+                        <h2 class="h4 fw-bold mb-2">How can I help today?</h2>
+                        <p class="small mb-4" style="color: var(--text-secondary);">
+                            I can check your habits, review goal pace, search past journal entries, and suggest updates — nothing changes until you confirm.
+                        </p>
+                        <div class="d-flex flex-wrap justify-content-center gap-2">
+                            <button type="button" class="btn btn-sm btn-outline-secondary starter-prompt">Which habit am I most likely to skip today?</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary starter-prompt">When did I feel stressed in my journal?</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary starter-prompt">Am I on track for my goals?</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary starter-prompt">Suggest a 10-minute evening habit</button>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    @foreach (var msg in active.Messages)
+                    {
+                        var isUser = msg.Role == "user";
+                        var tools = !string.IsNullOrEmpty(msg.ToolCallsJson)
+                            ? JsonSerializer.Deserialize<List<CoachToolCallRecord>>(msg.ToolCallsJson, jsonOpts) ?? new()
+                            : new List<CoachToolCallRecord>();
+                        var actions = !string.IsNullOrEmpty(msg.ProposedActionsJson)
+                            ? JsonSerializer.Deserialize<List<CoachProposedAction>>(msg.ProposedActionsJson, jsonOpts) ?? new()
+                            : new List<CoachProposedAction>();
+
+                        <div class="d-flex mb-3 @(isUser ? "justify-content-end" : "justify-content-start")">
+                            <div class="p-3 rounded-3" style="max-width: 85%; @(isUser ? "background: #2563EB; color: #FFFFFF;" : "background: var(--bg-elevated); border: 1px solid var(--border-subtle); color: var(--text-primary);")">
+                                @if (tools.Any())
+                                {
+                                    <div class="d-flex flex-wrap gap-1 mb-2">
+                                        @foreach (var t in tools)
+                                        {
+                                            <span class="pill pill-neutral" style="font-size: 0.72rem;">
+                                                @HumanToolLabel(t.ToolName, t.DisplayLabel)
+                                            </span>
+                                        }
+                                    </div>
+                                }
+                                <div class="coach-msg-body">@msg.Content</div>
+                                @foreach (var act in actions)
+                                {
+                                    <div class="hitl-card">
+                                        <div class="fw-semibold small mb-1" style="color: var(--text-primary);">@act.Title</div>
+                                        <div class="small mb-2" style="color: var(--text-secondary);">@act.Description</div>
+                                        <button type="button" class="btn btn-sm btn-primary confirm-action-btn"
+                                                data-action='@JsonSerializer.Serialize(act, jsonOpts)'>
+                                            <i class="fa-solid fa-check" aria-hidden="true"></i>
+                                            <span>Confirm</span>
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+                }
+            </div>
+
+            <div class="p-3" style="border-top: 1px solid var(--border-subtle); background: var(--bg-surface);">
+                <form id="coachForm" class="d-flex gap-2">
+                    <input type="text" id="coachInput" class="form-control" placeholder="Ask about your habits, goals, or journal..." autocomplete="off" required />
+                    <button type="submit" id="coachSendBtn" class="btn btn-primary px-3 px-sm-4" aria-label="Send message">
+                        <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        (function () {
+            const csrfToken = window.StreaklyUI.getCsrfToken();
+            let conversationId = @(active?.Id.ToString() ?? "null");
+
+            const chatMessages = document.getElementById('chatMessages');
+            const convList = document.getElementById('conversationList');
+            const form = document.getElementById('coachForm');
+            const input = document.getElementById('coachInput');
+            const sendBtn = document.getElementById('coachSendBtn');
+
+            const TOOL_LABELS = {
+                get_today_habits: "Checked today's habits",
+                get_habit_risk_scores: "Reviewed skip patterns",
+                search_journal_semantically: "Searched your journal",
+                get_goal_forecasts: "Checked goal pace",
+                propose_habit_check_in: "Suggested a check-in",
+                propose_new_habit: "Suggested a new habit"
+            };
+
+            function escapeHtml(text) {
+                const div = document.createElement('div');
+                div.textContent = text == null ? '' : String(text);
+                return div.innerHTML;
+            }
+
+            function formatCoachText(text) {
+                if (!text) return '';
+                const codeBlocks = [];
+                let safe = String(text).replace(/```(?:\w+)?\n([\s\S]*?)```/g, (_, code) => {
+                    const idx = codeBlocks.length;
+                    codeBlocks.push(`<pre class="code-block my-2"><code>${escapeHtml(code.trimEnd())}</code></pre>`);
+                    return `%%CODEBLOCK_${idx}%%`;
+                });
+
+                safe = escapeHtml(safe);
+                safe = safe.replace(/`([^`\n]+)`/g, '<code class="px-1 rounded" style="background: var(--bg-surface); border: 1px solid var(--border-subtle); font-size: 0.85em;">$1</code>');
+                safe = safe.replace(/\[Journal #(\d+)\]/g, '<a href="/journal/details/$1" class="pill pill-coach text-decoration-none" style="font-size: 0.72rem; padding: 1px 8px;">Journal #$1</a>');
+                safe = safe.replace(/^### (.+)$/gm, '<div class="fw-bold mt-2 mb-1">$1</div>');
+                safe = safe.replace(/^## (.+)$/gm, '<div class="fw-bold mt-2 mb-1" style="font-size: 1.02rem;">$1</div>');
+                safe = safe.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+                safe = safe.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+                safe = safe.replace(/^- (.+)$/gm, '<div class="d-flex gap-2 ms-1"><span style="color: var(--coach);">•</span><span>$1</span></div>');
+                safe = safe.replace(/\n/g, '<br/>').replace(/<\/div><br\/>/g, '</div>');
+
+                codeBlocks.forEach((block, i) => {
+                    safe = safe.replace(`%%CODEBLOCK_${i}%%`, block);
+                });
+                return safe;
+            }
+
+            function prependConversationToSidebar(id, titleText) {
+                document.getElementById('noConversationsMsg')?.remove();
+                if (!convList || convList.querySelector(`[data-conv-id="${id}"]`)) return;
+
+                convList.querySelectorAll('.conv-item').forEach(el => {
+                    el.classList.remove('selected');
+                    el.style.background = 'transparent';
+                    el.style.borderColor = 'transparent';
+                    const a = el.querySelector('a');
+                    if (a) a.style.color = 'var(--text-secondary)';
+                });
+
+                const safeTitle = titleText.length > 44 ? titleText.slice(0, 44) + '…' : titleText;
+                const item = document.createElement('div');
+                item.className = 'd-flex align-items-center justify-content-between px-2 py-2 rounded-3 conv-item selected';
+                item.dataset.convId = String(id);
+                item.style.background = 'var(--coach-soft)';
+                item.style.border = '1px solid var(--coach-border)';
+                item.innerHTML = `
+                    <a href="/coach?id=${id}" class="text-decoration-none text-truncate flex-grow-1 small fw-medium" style="color: var(--text-primary);">${escapeHtml(safeTitle)}</a>
+                    <form action="/coach/delete/${id}" method="post" class="ms-2 flex-shrink-0">
+                        <input type="hidden" name="__RequestVerificationToken" value="${escapeHtml(csrfToken)}" />
+                        <button type="submit" class="btn btn-sm p-1 border-0 bg-transparent" style="color: var(--text-muted);" title="Delete chat">
+                            <i class="fa-regular fa-trash-can fa-xs"></i>
+                        </button>
+                    </form>`;
+                convList.prepend(item);
+            }
+
+            function scrollToBottom() {
+                chatMessages.scrollTop = chatMessages.scrollHeight;
+            }
+
+            document.querySelectorAll('.coach-msg-body').forEach(el => {
+                el.innerHTML = formatCoachText(el.textContent || '');
+            });
+            scrollToBottom();
+
+            document.querySelectorAll('.starter-prompt').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    input.value = btn.textContent.trim();
+                    form.requestSubmit();
+                });
+            });
+
+            document.addEventListener('click', async (e) => {
+                const btn = e.target.closest('.confirm-action-btn');
+                if (!btn) return;
+                const prevHtml = btn.innerHTML;
+                btn.disabled = true;
+                btn.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span><span>Saving</span>';
+                const action = JSON.parse(btn.dataset.action);
+                try {
+                    const res = await fetch('/coach/confirm-action', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'RequestVerificationToken': csrfToken
+                        },
+                        body: JSON.stringify(action)
+                    });
+                    const data = await res.json();
+                    if (data.success) {
+                        btn.className = 'btn btn-sm btn-outline-success';
+                        btn.innerHTML = '<i class="fa-solid fa-check"></i><span>Done</span>';
+                        window.StreaklyUI.showToast(data.message || 'Saved', 'success');
+                    } else {
+                        btn.disabled = false;
+                        btn.innerHTML = prevHtml;
+                        window.StreaklyUI.showToast(data.message || 'Could not apply change', 'error');
+                    }
+                } catch {
+                    btn.disabled = false;
+                    btn.innerHTML = prevHtml;
+                    window.StreaklyUI.showToast('Connection error while saving change', 'error');
+                }
+            });
+
+            form.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const message = input.value.trim();
+                if (!message) return;
+
+                document.getElementById('emptyState')?.remove();
+                input.value = '';
+                const sendPrevHtml = sendBtn.innerHTML;
+                sendBtn.disabled = true;
+                sendBtn.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span>';
+
+                const userWrap = document.createElement('div');
+                userWrap.className = 'd-flex mb-3 justify-content-end';
+                userWrap.innerHTML = `<div class="p-3 rounded-3" style="max-width:85%; background: #2563EB; color: #FFFFFF;">${escapeHtml(message)}</div>`;
+                chatMessages.appendChild(userWrap);
+
+                const botWrap = document.createElement('div');
+                botWrap.className = 'd-flex mb-3 justify-content-start';
+                botWrap.innerHTML = `
+                    <div class="p-3 rounded-3 loading-surface bot-bubble" style="max-width:85%; min-width: 210px; background: var(--bg-elevated); border: 1px solid var(--border-subtle); color: var(--text-primary);">
+                        <div class="loading-bar" aria-hidden="true"></div>
+                        <div class="d-flex flex-wrap gap-1 mb-2 tool-pills"></div>
+                        <div class="coach-thinking-row d-flex align-items-center gap-2">
+                            <span class="pulse-indicator coach" aria-hidden="true"></span>
+                            <span class="shimmer-text small coach-stage-label">Thinking...</span>
+                        </div>
+                        <div class="coach-msg-body"></div>
+                        <div class="action-cards"></div>
+                    </div>`;
+                chatMessages.appendChild(botWrap);
+                scrollToBottom();
+
+                const bubbleEl = botWrap.querySelector('.bot-bubble');
+                const barEl = botWrap.querySelector('.loading-bar');
+                const pillsEl = botWrap.querySelector('.tool-pills');
+                const thinkingRow = botWrap.querySelector('.coach-thinking-row');
+                const stageLabel = botWrap.querySelector('.coach-stage-label');
+                const bodyEl = botWrap.querySelector('.coach-msg-body');
+                const actionsEl = botWrap.querySelector('.action-cards');
+                let rawText = '';
+                let hasError = false;
+                let hasAction = false;
+
+                try {
+                    const response = await fetch('/coach/stream', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'RequestVerificationToken': csrfToken
+                        },
+                        body: JSON.stringify({ conversationId, message })
+                    });
+
+                    const reader = response.body.getReader();
+                    const decoder = new TextDecoder();
+                    let buffer = '';
+
+                    while (true) {
+                        const { value, done } = await reader.read();
+                        if (done) break;
+
+                        buffer += decoder.decode(value, { stream: true });
+                        const frames = buffer.split('\n\n');
+                        buffer = frames.pop() || '';
+
+                        for (const frame of frames) {
+                            let evType = 'message';
+                            let dataLine = '';
+                            for (const line of frame.split('\n')) {
+                                if (line.startsWith('event: ')) evType = line.slice(7).trim();
+                                if (line.startsWith('data: ')) dataLine += line.slice(6);
+                            }
+                            if (!dataLine) continue;
+                            const payload = JSON.parse(dataLine);
+
+                            if (evType === 'meta' && payload.conversationId) {
+                                const isNew = conversationId !== payload.conversationId;
+                                conversationId = payload.conversationId;
+                                window.history.replaceState({}, '', `/coach?id=${conversationId}`);
+                                if (isNew) {
+                                    prependConversationToSidebar(conversationId, payload.title || message);
+                                }
+                            } else if (evType === 'tool') {
+                                const label = TOOL_LABELS[payload.toolName] || payload.displayLabel || 'Checked your data';
+                                const badge = document.createElement('span');
+                                badge.className = 'pill pill-neutral';
+                                badge.style.fontSize = '0.72rem';
+                                badge.textContent = label;
+                                pillsEl.appendChild(badge);
+                                if (stageLabel) {
+                                    stageLabel.textContent = `${label} — drafting reply...`;
+                                }
+                            } else if (evType === 'token') {
+                                thinkingRow?.remove();
+                                rawText += payload.text || '';
+                                bodyEl.innerHTML = formatCoachText(rawText) + '<span class="streaming-caret" aria-hidden="true"></span>';
+                            } else if (evType === 'action') {
+                                hasAction = true;
+                                thinkingRow?.remove();
+                                const card = document.createElement('div');
+                                card.className = 'hitl-card';
+                                card.innerHTML = `
+                                    <div class="fw-semibold small mb-1" style="color: var(--text-primary);">${escapeHtml(payload.title)}</div>
+                                    <div class="small mb-2" style="color: var(--text-secondary);">${escapeHtml(payload.description)}</div>
+                                    <button type="button" class="btn btn-sm btn-primary confirm-action-btn">
+                                        <i class="fa-solid fa-check" aria-hidden="true"></i><span>Confirm</span>
+                                    </button>`;
+                                card.querySelector('button').dataset.action = JSON.stringify(payload);
+                                actionsEl.appendChild(card);
+                            } else if (evType === 'error') {
+                                hasError = true;
+                                thinkingRow?.remove();
+                                bodyEl.innerHTML = `<span class="text-danger">${escapeHtml(payload.message)}</span>`;
+                            }
+                            scrollToBottom();
+                        }
+                    }
+
+                    if (!hasError && !hasAction && rawText.trim() === '') {
+                        thinkingRow?.remove();
+                        bodyEl.innerHTML = '<span class="small" style="color: var(--text-secondary);">I couldn\'t generate a reply for that prompt right now. Try asking in a slightly different way.</span>';
+                    } else if (rawText.trim() !== '') {
+                        bodyEl.innerHTML = formatCoachText(rawText);
+                    }
+                } catch {
+                    thinkingRow?.remove();
+                    bodyEl.innerHTML = '<span class="text-danger">Connection interrupted. Please try again.</span>';
+                } finally {
+                    barEl?.remove();
+                    bubbleEl?.querySelector('.streaming-caret')?.remove();
+                    sendBtn.disabled = false;
+                    sendBtn.innerHTML = sendPrevHtml;
+                    input.focus();
+                }
+            });
+        })();
+    </script>
+}

@@ -127,8 +127,8 @@
                         <div class="heatmap-months-container">
                             @{
                                 var currentDate = startDate;
-                                var weeks = new List<List<HabitGoalTrackerApp.Models.ViewModels.CalendarHeatmapData>>();
-                                var currentWeek = new List<HabitGoalTrackerApp.Models.ViewModels.CalendarHeatmapData>();
+                                var weeks = new List<List<HabitGoalTrackerApp.Models.ViewModels.CalendarHeatmapData?>>();
+                                var currentWeek = new List<HabitGoalTrackerApp.Models.ViewModels.CalendarHeatmapData?>();
 
                                 // Pad start
                                 var startDayOfWeek = (int)currentDate.DayOfWeek;
@@ -148,7 +148,7 @@
                                     if (currentWeek.Count == 7)
                                     {
                                         weeks.Add(currentWeek);
-                                        currentWeek = new List<HabitGoalTrackerApp.Models.ViewModels.CalendarHeatmapData>();
+                                        currentWeek = new List<HabitGoalTrackerApp.Models.ViewModels.CalendarHeatmapData?>();
                                     }
                                     currentDate = currentDate.AddDays(1);
                                 }
@@ -336,11 +336,13 @@
     .letter-spacing-1 { letter-spacing: 1px; }
     
     .btn-white {
-        background-color: #fff;
-        color: #333;
+        background-color: var(--bg-elevated);
+        color: var(--text-primary);
+        border: 1px solid var(--border-subtle);
     }
     .btn-white:hover {
-        background-color: #f8f9fa;
+        background-color: var(--bg-hover);
+        color: var(--text-primary);
     }
 
     /* Heatmap Styles */

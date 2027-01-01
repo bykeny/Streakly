@@ -9,6 +9,7 @@ namespace HabitGoalTrackerApp.Services.Interfaces
         Task<Habit?> GetHabitByIdAsync(int id, string userId);
         Task<Habit> CreateHabitAsync(CreateHabitViewModel model, string userId);
         Task<bool> UpdateHabitAsync(int id, EditHabitViewModel model, string userId);
+        Task<bool> ToggleHabitStatusAsync(int id, bool isActive, string userId);
         Task<bool> DeleteHabitAsync(int id, string userId);
         Task<bool> MarkHabitCompleteAsync(int habitId, string userId, DateTime? date = null);
         Task<bool> UnmarkHabitCompleteAsync(int habitId, string userId, DateTime? date = null);

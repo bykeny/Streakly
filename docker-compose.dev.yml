@@ -1,5 +1,7 @@
-# Development docker-compose with Mailpit for email testing
-# Usage: docker compose -f docker-compose.dev.yml up --build
+# Development docker-compose with PostgreSQL (pgvector), Mailpit, and optional Ollama AI profile
+# Usage:
+#   docker compose -f docker-compose.dev.yml up --build
+#   docker compose -f docker-compose.dev.yml --profile ai up --build   (includes local Ollama)
 
 services:
   web:
@@ -12,7 +14,12 @@ services:
       - "5032:8080"
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
-      - DATABASE_URL=Server=db;Database=HabitGoalTracker;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;
+      - DATABASE_URL=Host=db;Port=5432;Database=streakly;Username=streakly;Password=${POSTGRES_PASSWORD:-streakly_dev_pass}
+      # AI configuration (set AI_PROVIDER=Ollama with --profile ai, or OpenAI/AzureOpenAI)
+      - AI__Provider=${AI_PROVIDER:-None}
+      - AI__Ollama__Endpoint=${AI_OLLAMA_ENDPOINT:-http://ollama:11434}
+      - AI__Ollama__ChatModel=${AI_OLLAMA_CHAT_MODEL:-qwen2.5:7b}
+      - AI__Ollama__EmbeddingModel=${AI_OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}
       # Mailpit SMTP settings (no auth required)
       - EmailSettings__SmtpHost=mailpit
       - EmailSettings__SmtpPort=1025
@@ -30,21 +37,22 @@ services:
         condition: service_started
 
   db:
-    image: mcr.microsoft.com/mssql/server:2022-latest
-    container_name: habitgoal-sql
+    image: pgvector/pgvector:pg17
+    container_name: habitgoal-postgres
     environment:
-      - ACCEPT_EULA=Y
-      - MSSQL_SA_PASSWORD=${MSSQL_SA_PASSWORD}
+      - POSTGRES_DB=streakly
+      - POSTGRES_USER=streakly
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-streakly_dev_pass}
     ports:
-      - "1433:1433"
+      - "5432:5432"
     volumes:
-      - sqlserver_data:/var/opt/mssql
+      - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "${MSSQL_SA_PASSWORD}" -C -Q "SELECT 1" || exit 1
+      test: ["CMD-SHELL", "pg_isready -U streakly -d streakly"]
       interval: 10s
       timeout: 5s
       retries: 10
-      start_period: 30s
+      start_period: 15s
 
   mailpit:
     image: axllent/mailpit
@@ -56,6 +64,16 @@ services:
       - MP_SMTP_AUTH_ACCEPT_ANY=true
       - MP_SMTP_AUTH_ALLOW_INSECURE=true
 
+  ollama:
+    image: ollama/ollama:latest
+    container_name: habitgoal-ollama
+    profiles: ["ai"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
 volumes:
-  sqlserver_data:
+  postgres_data:
   profile_images:
+  ollama_data:

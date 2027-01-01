@@ -4,7 +4,6 @@ namespace HabitGoalTrackerApp.Services.Interfaces
 {
     public interface IInsightsService
     {
-        Task<WeeklyInsightsViewModel?> GetWeeklyInsightsAsync(string userId);
+        Task<WeeklyInsightsViewModel?> GetWeeklyInsightsAsync(string userId, bool forceRefresh = false);
     }
 }
-

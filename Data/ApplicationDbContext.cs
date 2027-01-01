@@ -1,6 +1,9 @@
 ﻿using HabitGoalTrackerApp.Models;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Pgvector;
 
 namespace HabitGoalTrackerApp.Data
 {
@@ -16,6 +19,9 @@ namespace HabitGoalTrackerApp.Data
         public DbSet<Goal> Goals { get; set; }
         public DbSet<GoalProgress> GoalProgresses { get; set; }
         public DbSet<JournalEntry> JournalEntries { get; set; }
+        public DbSet<CoachConversation> CoachConversations { get; set; }
+        public DbSet<CoachMessage> CoachMessages { get; set; }
+        public DbSet<ApiToken> ApiTokens { get; set; }
 
         protected override void OnModelCreating(ModelBuilder builder)
         {
@@ -78,6 +84,53 @@ namespace HabitGoalTrackerApp.Data
                 .WithMany()
                 .HasForeignKey(j => j.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<CoachConversation>()
+                .HasOne(c => c.User)
+                .WithMany()
+                .HasForeignKey(c => c.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<CoachMessage>()
+                .HasOne(m => m.Conversation)
+                .WithMany(c => c.Messages)
+                .HasForeignKey(m => m.ConversationId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<ApiToken>()
+                .HasOne(t => t.User)
+                .WithMany()
+                .HasForeignKey(t => t.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<ApiToken>()
+                .HasIndex(t => t.TokenHash)
+                .IsUnique();
+
+            // Dual vector mapping: native pgvector on PostgreSQL, float[] converter on InMemory
+            if (Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL")
+            {
+                builder.HasPostgresExtension("vector");
+                builder.Entity<JournalEntry>()
+                    .Property(j => j.Embedding)
+                    .HasColumnType("vector(768)");
+            }
+            else
+            {
+                var vectorConverter = new ValueConverter<Vector?, string?>(
+                    v => v == null ? null : System.Text.Json.JsonSerializer.Serialize(v.ToArray()),
+                    json => string.IsNullOrEmpty(json) ? null : new Vector(System.Text.Json.JsonSerializer.Deserialize<float[]>(json)!));
+
+                var vectorComparer = new ValueComparer<Vector?>(
+                    (a, b) => ReferenceEquals(a, b) || (a != null && b != null && a.ToArray().SequenceEqual(b.ToArray())),
+                    v => v == null ? 0 : v.ToArray().Aggregate(17, (acc, f) => HashCode.Combine(acc, f)),
+                    v => v == null ? null : new Vector(v.ToArray()));
+
+                builder.Entity<JournalEntry>()
+                    .Property(j => j.Embedding)
+                    .HasConversion(vectorConverter)
+                    .Metadata.SetValueComparer(vectorComparer);
+            }
         }
     }
 }

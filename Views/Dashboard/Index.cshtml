@@ -1,454 +1,527 @@
 ﻿@model HabitGoalTrackerApp.Models.ViewModels.DashboardViewModel
+@using System.Text.Json
 
 @{
     ViewData["Title"] = "Dashboard";
+    var scheduledToday = Model.TodaysHabits.Count;
+    var todayPct = scheduledToday > 0 ? Math.Min(100, (int)Math.Round((double)Model.CompletedTodayCount / scheduledToday * 100)) : 0;
+    var jsonOpts = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+    var sparkLabels = Model.Last7DaysRates.Select(r => r.Date.ToString("ddd")).ToList();
+    var sparkValues = Model.Last7DaysRates.Select(r => r.Rate).ToList();
 }
 
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
     <div>
-        <h1 class="h2 mb-1">Welcome back!</h1>
-        <p class="text-muted mb-0">Here's your progress overview</p>
+        <h1 class="h3 fw-bold mb-1">Today</h1>
+        <p class="small mb-0" style="color: var(--text-secondary);">Keep your daily routines moving and check your goal progress.</p>
     </div>
-    <div class="d-flex gap-2">
+    <div class="d-flex flex-wrap gap-2">
+        <a asp-controller="Coach" asp-action="Index" class="btn btn-outline-secondary">
+            <i class="fa-regular fa-comment-dots" aria-hidden="true"></i>
+            <span>Open Coach</span>
+        </a>
         <a asp-controller="Habits" asp-action="Create" class="btn btn-primary">
-            <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="me-2">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
-            </svg>
-            Add Habit
+            <i class="fa-solid fa-plus" aria-hidden="true"></i>
+            <span>Add habit</span>
         </a>
     </div>
 </div>
 
-<!-- Stats Cards -->
-<div class="row mb-4">
-    <div class="col-lg-3 col-md-6 mb-3">
-        <div class="stats-card">
-            <div class="stats-icon bg-primary">
-                <svg width="24" height="24" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-                </svg>
+<!-- Row 1: Calm KPI Tiles -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-xl-3">
+        <div class="kpi-tile">
+            <span class="kpi-label">Completed today</span>
+            <div class="d-flex align-items-baseline gap-2">
+                <span class="kpi-value" id="completedTodayCount">@Model.CompletedTodayCount</span>
+                <span class="small tabular-nums" style="color: var(--text-muted);">of @scheduledToday</span>
             </div>
-            <div class="stats-content">
-                <h3 class="stats-number">@Model.TotalHabits</h3>
-                <p class="stats-label">Total Habits</p>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-lg-3 col-md-6 mb-3">
-        <div class="stats-card">
-            <div class="stats-icon bg-success">
-                <svg width="24" height="24" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
-                </svg>
-            </div>
-            <div class="stats-content">
-                <h3 class="stats-number">@Model.CompletedTodayCount</h3>
-                <p class="stats-label">Completed Today</p>
+            <div class="progress" style="height: 6px;">
+                <div class="progress-bar" id="completedTodayBar" style="width: @todayPct%; background: var(--brand);"></div>
             </div>
         </div>
     </div>
 
-    <div class="col-lg-3 col-md-6 mb-3">
-        <div class="stats-card">
-            <div class="stats-icon bg-warning">
-                <svg width="24" height="24" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
-                </svg>
+    <div class="col-6 col-xl-3">
+        <div class="kpi-tile">
+            <span class="kpi-label">Active streak</span>
+            <div class="d-flex align-items-baseline gap-1">
+                <span class="kpi-value">@Model.CurrentLongestStreak</span>
+                <span class="small" style="color: var(--text-muted);">days</span>
             </div>
-            <div class="stats-content">
-                <h3 class="stats-number">@Model.CurrentLongestStreak</h3>
-                <p class="stats-label">Current Streak</p>
+            <div class="kpi-meta" title="Consecutive days where you completed at least 80% of all scheduled habits (matches Profile)">
+                <span>Overall ≥80% streak: <strong class="tabular-nums">@Model.OverallDailyStreak d</strong></span>
             </div>
         </div>
     </div>
 
-    <div class="col-lg-3 col-md-6 mb-3">
-        <div class="stats-card">
-            <div class="stats-icon bg-info">
-                <svg width="24" height="24" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path>
-                </svg>
+    <div class="col-6 col-xl-3">
+        <div class="kpi-tile">
+            <span class="kpi-label">7-day pace</span>
+            <div class="d-flex align-items-end justify-content-between gap-2">
+                <span class="kpi-value">@Model.WeeklyCompletionRate<span style="font-size: 1rem; color: var(--text-muted);">%</span></span>
+                <div style="width: 96px; height: 38px;" class="flex-shrink-0">
+                    <canvas id="weeklySparklineChart" aria-label="7-day habit completion rate"></canvas>
+                </div>
             </div>
-            <div class="stats-content">
-                <h3 class="stats-number">@Model.WeeklyCompletionRate%</h3>
-                <p class="stats-label">Weekly Rate</p>
+            <div class="kpi-meta">
+                <span>Past 7 days</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-6 col-xl-3">
+        <div class="kpi-tile">
+            <span class="kpi-label">Active habits</span>
+            <div class="kpi-value">@Model.TotalHabits</div>
+            <div class="kpi-meta">
+                <span>@scheduledToday scheduled today</span>
             </div>
         </div>
     </div>
 </div>
 
-<div class="row">
-    <!-- Today's Habits -->
+<!-- Row 2: Today's Habits + Active Goals -->
+<div class="row g-3 mb-4">
     <div class="col-lg-8">
-        <div class="card">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h5 class="card-title mb-0">
-                    <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="me-2">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-                    </svg>
-                    Today's Habits
-                </h5>
-                <a asp-controller="Habits" asp-action="Index" class="btn btn-sm btn-outline-primary">View All</a>
+        <div class="bento-card h-100">
+            <div class="bento-card-header">
+                <h2 class="bento-card-title">Today's habits</h2>
+                <a asp-controller="Habits" asp-action="Index" class="btn btn-sm btn-ghost">View all</a>
             </div>
-            <div class="card-body">
-                @if (Model.TodaysHabits.Any())
-                {
-                    <div class="habits-list">
-                        @foreach (var habit in Model.TodaysHabits)
-                        {
-                            <div class="habit-item @(habit.IsCompletedToday ? "completed" : "")">
-                                <div class="d-flex align-items-center">
-                                    <div class="habit-icon me-3" style="background-color: @habit.Color;">
-                                        @if (!string.IsNullOrEmpty(habit.IconName))
-                                        {
-                                            @await Html.PartialAsync("_HabitIcon", habit.IconName)
-                                        }
-                                        else
-                                        {
-                                            @await Html.PartialAsync("_HabitIcon", "default")
-                                        }
-                                    </div>
-                                    <div class="flex-grow-1">
-                                        <h6 class="mb-1">@habit.Title</h6>
-                                        <small class="text-muted">@habit.RepeatScheduleDisplay</small>
-                                    </div>
-                                    <div class="habit-status">
-                                        @if (habit.IsCompletedToday)
-                                        {
-                                            <span class="badge bg-success">
-                                                <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="me-1">
-                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
-                                                </svg>
-                                                Completed
-                                            </span>
-                                        }
-                                        else
-                                        {
-                                            <form asp-controller="habits" asp-action="toggle-completion" method="post" class="d-inline">
-                                                <input type="hidden" name="id" value="@habit.Id" />
-                                                <input type="hidden" name="date" value="@DateTime.Today.ToString("yyyy-MM-dd")" />
-                                                <button type="submit" class="btn btn-sm btn-outline-primary">
-                                                    <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="me-1">
-                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
-                                                    </svg>
-                                                    Mark Done
-                                                </button>
-                                            </form>
-                                        }
-                                    </div>
+
+            @if (Model.TodaysHabits.Any())
+            {
+                <div class="d-flex flex-column gap-2" id="todaysHabitsList">
+                    @foreach (var habit in Model.TodaysHabits)
+                    {
+                        var showNudge = !habit.IsCompletedToday && habit.SkipRiskPercentage.HasValue && habit.SkipRiskPercentage.Value >= 35;
+                        var isHigh = showNudge && habit.SkipRiskPercentage!.Value >= 60;
+                        <div class="habit-row @(habit.IsCompletedToday ? "completed" : "")" data-habit-id="@habit.Id">
+                            <div class="habit-row-icon" style="background-color: @(habit.Color ?? "#15803D");">
+                                @await Html.PartialAsync("_HabitIcon", string.IsNullOrEmpty(habit.IconName) ? "default" : habit.IconName)
+                            </div>
+
+                            <div class="flex-grow-1 min-w-0">
+                                <div class="d-flex align-items-center gap-2 flex-wrap">
+                                    <a asp-controller="Habits" asp-action="Details" asp-route-id="@habit.Id" class="fw-semibold text-decoration-none" style="color: var(--text-primary);">@habit.Title</a>
+                                    @if (showNudge)
+                                    {
+                                        <span class="pill @(isHigh ? "pill-danger" : "pill-warning")" title="@habit.SkipRiskReason">
+                                            @(isHigh ? "Needs focus" : "May slip today")
+                                        </span>
+                                    }
+                                </div>
+                                <div class="small text-truncate" style="color: var(--text-muted);">
+                                    @habit.RepeatScheduleDisplay, @habit.CurrentStreak-day streak
+                                    @if (showNudge && !string.IsNullOrEmpty(habit.SkipRiskReason))
+                                    {
+                                        <span> (@habit.SkipRiskReason)</span>
+                                    }
                                 </div>
                             </div>
-                        }
-                    </div>
-                }
-                else
-                {
-                    <div class="text-center py-4">
-                        <svg width="48" height="48" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="text-muted mb-3">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-                        </svg>
-                        <p class="text-muted mb-3">No habits scheduled for today</p>
-                        <a asp-controller="Habits" asp-action="Create" class="btn btn-primary btn-sm">Create Your First Habit</a>
-                    </div>
-                }
-            </div>
+
+                            <div class="habit-status flex-shrink-0">
+                                @if (habit.IsCompletedToday)
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-success toggle-habit-btn" data-id="@habit.Id" data-date="@DateTime.UtcNow.ToString("yyyy-MM-dd")" title="Click to undo">
+                                        <i class="fa-solid fa-check" aria-hidden="true"></i>
+                                        <span class="d-none d-sm-inline">Done</span>
+                                    </button>
+                                }
+                                else
+                                {
+                                    <button type="button" class="btn btn-sm btn-primary toggle-habit-btn" data-id="@habit.Id" data-date="@DateTime.UtcNow.ToString("yyyy-MM-dd")">
+                                        <span class="d-none d-sm-inline">Mark done</span>
+                                        <span class="d-inline d-sm-none">Done</span>
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="text-center py-5">
+                    <p class="small mb-3" style="color: var(--text-secondary);">Nothing scheduled for today yet.</p>
+                    <a asp-controller="Habits" asp-action="Create" class="btn btn-primary btn-sm">Add your first habit</a>
+                </div>
+            }
         </div>
     </div>
 
-    <!-- Active Goals -->
     <div class="col-lg-4">
-        <div class="card">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h5 class="card-title mb-0">
-                    <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="me-2">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
-                    </svg>
-                    Active Goals
-                </h5>
-                <a asp-controller="Goals" asp-action="Index" class="btn btn-sm btn-outline-primary">View All</a>
+        <div class="bento-card h-100">
+            <div class="bento-card-header">
+                <h2 class="bento-card-title">Active goals</h2>
+                <a asp-controller="Goals" asp-action="Index" class="btn btn-sm btn-ghost">View all</a>
             </div>
-            <div class="card-body">
-                @if (Model.ActiveGoals.Any())
-                {
-                    <div class="goal-list">
-                        @foreach (var goal in Model.ActiveGoals)
-                        {
-                            <div class="goal-card mb-3">
-                                <div class="d-flex justify-content-between align-items-center mb-2">
-                                    <h6 class="mb-0">@goal.Title</h6>
-                                    <small class="text-muted">@goal.CurrentValue/@goal.TargetValue @goal.Unit</small>
-                                </div>
-                                <div class="progress mb-2" style="height: 8px;">
-                                    <div class="progress-bar bg-primary" style="width: @(goal.ProgressPercentage.ToString("F0"))%"></div>
-                                </div>
-                                <small class="text-muted">@Math.Round(goal.ProgressPercentage, 1)% complete</small>
+
+            @if (Model.ActiveGoals.Any())
+            {
+                <div class="d-flex flex-column gap-3">
+                    @foreach (var goal in Model.ActiveGoals)
+                    {
+                        var pct = Math.Min(100, Math.Round((double)goal.ProgressPercentage, 1));
+                        <a asp-controller="Goals" asp-action="Details" asp-route-id="@goal.Id" class="text-decoration-none p-3 rounded-3 d-block" style="background: var(--bg-canvas); border: 1px solid var(--border-subtle);">
+                            <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                                <span class="fw-semibold small text-truncate" style="color: var(--text-primary);">@goal.Title</span>
+                                <span class="small fw-semibold tabular-nums flex-shrink-0" style="color: var(--brand);">@pct%</span>
                             </div>
-                        }
-                    </div>
-                }
-                else
-                {
-                    <div class="text-center py-3">
-                        <svg width="48" height="48" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="text-muted mb-3">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
-                        </svg>
-                        <p class="text-muted mb-2">No active goals</p>
-                        <a asp-controller="Goals" asp-action="Create" class="btn btn-primary btn-sm">Create Your First Goal</a>
-                    </div>
-                }
-            </div>
+                            <div class="progress mb-2" style="height: 6px;">
+                                <div class="progress-bar" style="width: @pct.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)%; background: var(--brand);"></div>
+                            </div>
+                            <div class="small tabular-nums" style="color: var(--text-muted);">@goal.CurrentValue / @goal.TargetValue @goal.Unit</div>
+                        </a>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="text-center py-5">
+                    <p class="small mb-3" style="color: var(--text-secondary);">No active goals yet.</p>
+                    <a asp-controller="Goals" asp-action="Create" class="btn btn-primary btn-sm">Create a goal</a>
+                </div>
+            }
         </div>
     </div>
 </div>
 
-<!-- Insights Card -->
-@if (Model.WeeklyInsights != null && Model.WeeklyInsights.HasData)
-{
-    <div class="row mt-4">
-        <div class="col-12">
-            <div class="card">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    <h5 class="card-title mb-0">
-                        <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="me-2">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"></path>
-                        </svg>
-                        Weekly Insights
-                    </h5>
+<!-- Row 3: Async Weekly Summary -->
+<div id="weeklyInsightsHost" aria-busy="true">
+    <div class="bento-card loading-surface">
+        <div class="loading-bar" aria-hidden="true"></div>
+        <div class="bento-card-header flex-wrap">
+            <div class="d-flex align-items-center gap-2">
+                <span class="pulse-indicator" aria-hidden="true"></span>
+                <h2 class="bento-card-title">This week</h2>
+            </div>
+            <span class="shimmer-text small" id="insightsLoadingStage">Reviewing this week's check-ins...</span>
+        </div>
+        <div class="skeleton skeleton-line" style="width: 92%;"></div>
+        <div class="skeleton skeleton-line" style="width: 74%;"></div>
+        <div class="row g-3 mt-2">
+            <div class="col-md-6"><div class="skeleton" style="height: 92px;"></div></div>
+            <div class="col-md-6"><div class="skeleton" style="height: 92px;"></div></div>
+        </div>
+    </div>
+</div>
+
+<!-- Quiet Collapsible Model Telemetry Disclosure (preserves integration test heading) -->
+<details class="bento-card telemetry-disclosure mt-4" id="mlTelemetryDisclosure">
+    <summary>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="fw-semibold small" style="color: var(--text-secondary);">ML.NET Skip-Risk Model Telemetry</span>
+            <span class="small" style="color: var(--text-muted);">View prediction accuracy and signals</span>
+        </div>
+        <i class="fa-solid fa-chevron-down disclosure-chevron small" aria-hidden="true"></i>
+    </summary>
+
+    <div class="mt-4 pt-3" style="border-top: 1px solid var(--border-subtle);">
+        @if (Model.MlTelemetry != null)
+        {
+            <div class="row g-2 mb-3">
+                <div class="col-6 col-md-3">
+                    <div class="telemetry-stat">
+                        <div class="label">AUC</div>
+                        <div class="val" style="color: var(--coach);">@Model.MlTelemetry.Auc.ToString("F2")</div>
+                    </div>
                 </div>
-                <div class="card-body">
-                    <div class="insights-content">
-                        <p class="insights-summary mb-3">@Model.WeeklyInsights.Summary</p>
-
-                        @if (Model.WeeklyInsights.KeyInsights.Any())
-                        {
-                            <div class="insights-section mb-3">
-                                <h6 class="insights-subtitle">Key Insights</h6>
-                                <ul class="insights-list">
-                                    @foreach (var insight in Model.WeeklyInsights.KeyInsights)
-                                    {
-                                        <li>@insight</li>
-                                    }
-                                </ul>
-                            </div>
-                        }
-
-                        @if (Model.WeeklyInsights.Recommendations.Any())
-                        {
-                            <div class="insights-section mb-3">
-                                <h6 class="insights-subtitle">Recommendations</h6>
-                                <ul class="insights-list">
-                                    @foreach (var recommendation in Model.WeeklyInsights.Recommendations)
-                                    {
-                                        <li>@recommendation</li>
-                                    }
-                                </ul>
-                            </div>
-                        }
-
-                        @if (!string.IsNullOrEmpty(Model.WeeklyInsights.Encouragement))
-                        {
-                            <div class="insights-encouragement">
-                                <p class="mb-0"><strong>@Model.WeeklyInsights.Encouragement</strong></p>
-                            </div>
-                        }
+                <div class="col-6 col-md-3">
+                    <div class="telemetry-stat">
+                        <div class="label">F1 score</div>
+                        <div class="val" style="color: var(--brand);">@Model.MlTelemetry.F1Score.ToString("F2")</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="telemetry-stat">
+                        <div class="label">Accuracy</div>
+                        <div class="val">@((Model.MlTelemetry.Accuracy * 100).ToString("F0"))%</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="telemetry-stat">
+                        <div class="label">Training samples</div>
+                        <div class="val">@Model.MlTelemetry.TrainingSampleCount</div>
                     </div>
                 </div>
             </div>
-        </div>
+
+            @if (Model.MlTelemetry.TopFeatures.Any())
+            {
+                <div class="small fw-medium mb-2" style="color: var(--text-secondary);">What influences skip predictions most</div>
+                <div style="height: 185px; position: relative;">
+                    <canvas id="featureImportanceChart" aria-label="ML.NET feature importance chart"></canvas>
+                </div>
+            }
+
+            <div class="small mt-3 pt-2 d-flex flex-wrap justify-content-between gap-2" style="color: var(--text-muted); border-top: 1px solid var(--border-subtle);">
+                <span>Algorithm: @Model.MlTelemetry.AlgorithmName (@(Model.MlTelemetry.UsedFallbackBaseline ? "baseline" : "personalized"))</span>
+                <span>Historical skip rate: @((Model.MlTelemetry.PositiveSkipRate * 100).ToString("F1"))%</span>
+            </div>
+        }
+        else
+        {
+            <p class="small mb-0" style="color: var(--text-muted);">
+                Complete a few days of check-ins to train your personalized prediction model.
+            </p>
+        }
     </div>
-}
-
-<style>
-    .stats-card {
-        background: white;
-        border-radius: 12px;
-        padding: 1.5rem;
-        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-        border: none;
-        display: flex;
-        align-items: center;
-        transition: all 0.2s ease;
-    }
-
-        .stats-card:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-        }
-
-    .stats-icon {
-        width: 60px;
-        height: 60px;
-        border-radius: 12px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: white;
-        margin-right: 1rem;
-    }
-
-    .stats-content h3 {
-        font-size: 2rem;
-        font-weight: 700;
-        margin-bottom: 0.25rem;
-        color: var(--text-primary);
-    }
-
-    .stats-content p {
-        margin: 0;
-        color: var(--text-muted);
-        font-size: 0.875rem;
-    }
-
-    .habits-list {
-        max-height: 400px;
-        overflow-y: auto;
-    }
-
-    .habit-item {
-        padding: 1rem;
-        border-bottom: 1px solid var(--border-color);
-        transition: all 0.2s ease;
-    }
-
-        .habit-item:hover {
-            background-color: var(--bg-secondary);
-        }
-
-        .habit-item:last-child {
-            border-bottom: none;
-        }
-
-        .habit-item.completed {
-            opacity: 0.7;
-            background-color: rgba(34, 197, 94, 0.05);
-        }
-
-    .habit-icon {
-        width: 40px;
-        height: 40px;
-        border-radius: 8px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: white;
-        flex-shrink: 0;
-    }
-
-    .goal-card {
-        padding: 1rem;
-        background-color: var(--bg-secondary);
-        border-radius: 8px;
-        border: 1px solid var(--border-color);
-    }
-
-    .goal-card:last-child {
-        margin-bottom: 0 !important;
-    }
-
-    .insights-content {
-        line-height: 1.6;
-    }
-
-    .insights-summary {
-        font-size: 1.1rem;
-        font-weight: 500;
-        color: var(--text-primary);
-    }
-
-    .insights-subtitle {
-        font-size: 1rem;
-        font-weight: 600;
-        color: var(--text-primary);
-        margin-bottom: 0.5rem;
-    }
-
-    .insights-list {
-        padding-left: 1.5rem;
-        margin: 0;
-    }
-
-        .insights-list li {
-            margin-bottom: 0.5rem;
-            color: var(--text-muted);
-        }
-
-    .insights-encouragement {
-        background-color: rgba(34, 197, 94, 0.1);
-        padding: 1rem;
-        border-radius: 8px;
-        border-left: 4px solid #22c55e;
-        font-style: italic;
-    }
-</style>
+</details>
 
 @section Scripts {
     <script>
-        $(document).ready(function() {
-            $('.habit-item form').on('submit', function(e) {
-                e.preventDefault();
+        (function () {
+            const csrfToken = window.StreaklyUI.getCsrfToken();
+            const scheduledTotal = @scheduledToday;
 
-                var form = $(this);
-                var habitItem = form.closest('.habit-item');
-                var button = form.find('button');
-                var originalText = button.html();
+            const insightsHost = document.getElementById('weeklyInsightsHost');
+            const loadingStages = [
+                "Reviewing this week's check-ins...",
+                "Checking your goal pace...",
+                "Looking through recent journal notes...",
+                "Writing your weekly summary..."
+            ];
+            let stageTimer = null;
 
-                // Disable button and show loading
-                button.prop('disabled', true);
-                button.html('<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Loading...');
+            function startStageCycle() {
+                stopStageCycle();
+                let idx = 0;
+                stageTimer = setInterval(() => {
+                    const el = document.getElementById('insightsLoadingStage');
+                    if (!el) {
+                        stopStageCycle();
+                        return;
+                    }
+                    idx = (idx + 1) % loadingStages.length;
+                    el.textContent = loadingStages[idx];
+                }, 3500);
+            }
 
-                $.ajax({
-                    url: form.attr('action'),
-                    type: 'POST',
-                    data: form.serialize(),
-                    success: function(response) {
-                        if (response.success) {
-                            // Update the UI based on completion status
-                            if (response.completed) {
-                                // Mark as completed
-                                habitItem.addClass('completed');
-                                habitItem.find('.habit-status').html(`
-                                    <span class="badge bg-success">
-                                        <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="me-1">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
-                                        </svg>
-                                        Completed
-                                    </span>
-                                `);
-                            } else {
-                                // Mark as not completed
-                                habitItem.removeClass('completed');
-                                habitItem.find('.habit-status').html(`
-                                    <form action="/habits/toggle-completion" method="post" class="d-inline">
-                                        <input type="hidden" name="id" value="${form.find('input[name=id]').val()}" />
-                                        <input type="hidden" name="date" value="${form.find('input[name=date]').val()}" />
-                                        <button type="submit" class="btn btn-sm btn-outline-primary">
-                                            <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="me-1">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
-                                            </svg>
-                                            Mark Done
-                                        </button>
-                                    </form>
-                                `);
+            function stopStageCycle() {
+                if (stageTimer) {
+                    clearInterval(stageTimer);
+                    stageTimer = null;
+                }
+            }
+
+            async function loadInsights(refresh) {
+                if (!insightsHost) return;
+                insightsHost.setAttribute('aria-busy', 'true');
+                startStageCycle();
+                try {
+                    const url = refresh ? '/dashboard/insights-partial?refresh=true' : '/dashboard/insights-partial';
+                    const res = await fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+                    if (res.ok) {
+                        stopStageCycle();
+                        insightsHost.innerHTML = await res.text();
+                        bindRefreshButton();
+                    }
+                } catch {
+                    stopStageCycle();
+                    insightsHost.innerHTML = '<div class="bento-card small" style="color: var(--status-danger);">Could not load your weekly summary. Try refreshing the page.</div>';
+                } finally {
+                    stopStageCycle();
+                    insightsHost.setAttribute('aria-busy', 'false');
+                }
+            }
+
+            function bindRefreshButton() {
+                const btn = document.getElementById('refreshInsightsBtn');
+                btn?.addEventListener('click', async () => {
+                    const card = insightsHost.querySelector('.bento-card');
+                    const originalBtn = btn.innerHTML;
+                    btn.disabled = true;
+                    btn.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span><span>Refreshing</span>';
+                    let bar = null;
+                    if (card) {
+                        card.classList.add('loading-surface');
+                        bar = document.createElement('div');
+                        bar.className = 'loading-bar';
+                        bar.setAttribute('aria-hidden', 'true');
+                        card.prepend(bar);
+                        card.style.transition = 'opacity 180ms ease';
+                        card.style.opacity = '0.6';
+                    }
+                    try {
+                        const res = await fetch('/dashboard/refresh-insights', {
+                            method: 'POST',
+                            headers: {
+                                'RequestVerificationToken': csrfToken,
+                                'X-Requested-With': 'XMLHttpRequest'
                             }
-
-                            // Update stats cards (you might need to reload the page or update via AJAX)
-                            // For now, we'll just show a success message
-                            toastr.success('Habit updated successfully!');
-                        } else {
-                            toastr.error('Failed to update habit. Please try again.');
+                        });
+                        if (res.ok) {
+                            insightsHost.innerHTML = await res.text();
+                            bindRefreshButton();
+                            window.StreaklyUI.showToast('Summary updated', 'success');
+                            return;
                         }
-                    },
-                    error: function() {
-                        toastr.error('An error occurred. Please try again.');
-                    },
-                    complete: function() {
-                        // Re-enable button and restore original text
-                        button.prop('disabled', false);
-                        button.html(originalText);
+                        throw new Error('Refresh failed');
+                    } catch {
+                        window.StreaklyUI.showToast('Could not refresh summary', 'error');
+                        btn.disabled = false;
+                        btn.innerHTML = originalBtn;
+                        bar?.remove();
+                        if (card) card.style.opacity = '';
                     }
                 });
+            }
+
+            loadInsights(false);
+
+            // AJAX habit completion toggle
+            document.addEventListener('click', async (e) => {
+                const btn = e.target.closest('.toggle-habit-btn');
+                if (!btn) return;
+                const habitId = btn.dataset.id;
+                const date = btn.dataset.date;
+                const row = btn.closest('.habit-row');
+                const prevHtml = btn.innerHTML;
+                btn.disabled = true;
+                btn.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span>';
+
+                try {
+                    const body = new URLSearchParams({ id: habitId, date: date });
+                    const res = await fetch('/habits/toggle-completion', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                            'RequestVerificationToken': csrfToken,
+                            'X-Requested-With': 'XMLHttpRequest'
+                        },
+                        body: body.toString()
+                    });
+                    const data = await res.json();
+                    if (data.success) {
+                        const countEl = document.getElementById('completedTodayCount');
+                        const barEl = document.getElementById('completedTodayBar');
+                        let count = parseInt(countEl?.textContent || '0', 10);
+
+                        if (data.completed) {
+                            row?.classList.add('completed');
+                            btn.className = 'btn btn-sm btn-outline-success toggle-habit-btn';
+                            btn.title = 'Click to undo';
+                            btn.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i><span class="d-none d-sm-inline">Done</span>';
+                            count += 1;
+                        } else {
+                            row?.classList.remove('completed');
+                            btn.className = 'btn btn-sm btn-primary toggle-habit-btn';
+                            btn.title = '';
+                            btn.innerHTML = '<span class="d-none d-sm-inline">Mark done</span><span class="d-inline d-sm-none">Done</span>';
+                            count = Math.max(0, count - 1);
+                        }
+                        if (countEl) countEl.textContent = String(count);
+                        if (barEl && scheduledTotal > 0) {
+                            barEl.style.width = `${Math.min(100, Math.round((count / scheduledTotal) * 100))}%`;
+                        }
+                        window.StreaklyUI.showToast(data.completed ? 'Marked done' : 'Undone', 'success');
+                    } else {
+                        btn.innerHTML = prevHtml;
+                        window.StreaklyUI.showToast('Could not update habit', 'error');
+                    }
+                } catch {
+                    btn.innerHTML = prevHtml;
+                    window.StreaklyUI.showToast('Connection error while updating habit', 'error');
+                } finally {
+                    btn.disabled = false;
+                }
             });
-        });
+
+            // Charts
+            const sparkLabels = @Html.Raw(JsonSerializer.Serialize(sparkLabels, jsonOpts));
+            const sparkValues = @Html.Raw(JsonSerializer.Serialize(sparkValues, jsonOpts));
+            const featureData = @Html.Raw(JsonSerializer.Serialize(Model.MlTelemetry?.TopFeatures ?? new List<HabitGoalTrackerApp.Services.ML.FeatureImportanceItem>(), jsonOpts));
+            const disclosure = document.getElementById('mlTelemetryDisclosure');
+
+            let sparkChart = null;
+            let featChart = null;
+
+            function renderSparkline() {
+                if (typeof Chart === 'undefined') return;
+                const sparkEl = document.getElementById('weeklySparklineChart');
+                if (!sparkEl) return;
+                const c = window.StreaklyUI.getChartColors();
+                sparkChart?.destroy();
+                sparkChart = new Chart(sparkEl, {
+                    type: 'bar',
+                    data: {
+                        labels: sparkLabels,
+                        datasets: [{
+                            data: sparkValues,
+                            backgroundColor: sparkValues.map(v => v >= 80 ? c.success : (v >= 50 ? c.ai : c.grid)),
+                            borderRadius: 3,
+                            barPercentage: 0.7
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: { callbacks: { label: (ctx) => `${ctx.parsed.y}%` } }
+                        },
+                        scales: {
+                            x: { display: false },
+                            y: { display: false, min: 0, max: 100 }
+                        }
+                    }
+                });
+            }
+
+            function renderFeatureChart() {
+                if (typeof Chart === 'undefined') return;
+                if (disclosure && !disclosure.open) return;
+                const featEl = document.getElementById('featureImportanceChart');
+                if (!featEl || featureData.length === 0) return;
+                const c = window.StreaklyUI.getChartColors();
+                featChart?.destroy();
+                featChart = new Chart(featEl, {
+                    type: 'bar',
+                    data: {
+                        labels: featureData.map(f => f.displayName),
+                        datasets: [{
+                            label: 'Weight (%)',
+                            data: featureData.map(f => Math.max(2, Math.round(f.weight * 100))),
+                            backgroundColor: c.ai,
+                            borderRadius: 5,
+                            barThickness: 14
+                        }]
+                    },
+                    options: {
+                        indexAxis: 'y',
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: { callbacks: { label: (ctx) => `${ctx.parsed.x}% weight` } }
+                        },
+                        scales: {
+                            x: {
+                                beginAtZero: true,
+                                grid: { color: c.grid },
+                                ticks: { color: c.text, font: { size: 11 }, callback: v => `${v}%` }
+                            },
+                            y: {
+                                grid: { display: false },
+                                ticks: { color: c.textPrimary, font: { size: 12 } }
+                            }
+                        }
+                    }
+                });
+            }
+
+            renderSparkline();
+            disclosure?.addEventListener('toggle', () => {
+                if (disclosure.open) {
+                    requestAnimationFrame(renderFeatureChart);
+                }
+            });
+            window.addEventListener('streakly:themechange', () => {
+                renderSparkline();
+                renderFeatureChart();
+            });
+        })();
     </script>
 }

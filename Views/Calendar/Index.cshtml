@@ -4,17 +4,14 @@
     ViewData["Title"] = "Calendar View";
 }
 
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
     <div>
-        <h1 class="h2 mb-1">Calendar View</h1>
-        <p class="text-muted mb-0">Track your habits and goals over time</p>
+        <h1 class="h3 fw-bold mb-1">Calendar</h1>
+        <p class="small mb-0" style="color: var(--text-secondary);">See your habits and goal progress across the month.</p>
     </div>
-    <div class="d-flex gap-2">
-        <a asp-action="Heatmap" class="btn btn-outline-primary">
-            <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="me-2">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path>
-            </svg>
-            Heatmap View
+    <div class="d-flex flex-wrap gap-2">
+        <a asp-action="Heatmap" class="btn btn-outline-secondary">
+            <span>Yearly view</span>
         </a>
         <div class="btn-group">
             <button type="button" class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
@@ -143,7 +140,7 @@
 
     <!-- Calendar Grid -->
     <div class="col-lg-9">
-        <div class="card">
+        <div class="card loading-surface" id="calendarGridCard">
             <div class="card-body">
                 <div class="calendar-container">
                     <!-- Calendar Header -->
@@ -234,10 +231,19 @@
     </div>
 </div>
 
+<script type="application/json" id="calendarWeeksData">@Html.Raw(Json.Serialize(Model.Weeks))</script>
+
 <script>
     document.addEventListener('DOMContentLoaded', function() {
         let currentYear = @Model.Year;
         let currentMonth = @Model.Month;
+        const calendarWeeks = JSON.parse(document.getElementById('calendarWeeksData')?.textContent || '[]');
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text == null ? '' : String(text);
+            return div.innerHTML;
+        }
 
         // Navigation buttons
         document.getElementById('prevMonth').addEventListener('click', function() {
@@ -297,9 +303,27 @@
         // Initialize popovers
         initializePopovers();
 
+        function setCalendarLoading(active) {
+            const card = document.getElementById('calendarGridCard');
+            const body = document.getElementById('calendarBody');
+            if (!card) return;
+            const existing = card.querySelector('.loading-bar');
+            if (active) {
+                if (!existing) {
+                    const bar = document.createElement('div');
+                    bar.className = 'loading-bar';
+                    bar.setAttribute('aria-hidden', 'true');
+                    card.prepend(bar);
+                }
+                if (body) body.style.opacity = '0.55';
+            } else {
+                existing?.remove();
+                if (body) body.style.opacity = '1';
+            }
+        }
+
         function loadCalendar(year, month) {
-            // Show loading state
-            document.getElementById('calendarBody').style.opacity = '0.5';
+            setCalendarLoading(true);
 
             fetch(`/calendar/get-calendar-data?year=${year}&month=${month}`)
                 .then(response => response.json())
@@ -313,7 +337,7 @@
                     showToast('Failed to load calendar data', 'error');
                 })
                 .finally(() => {
-                    document.getElementById('calendarBody').style.opacity = '1';
+                    setCalendarLoading(false);
                 });
         }
 
@@ -334,7 +358,7 @@
             const dayData = findDayData(date);
             if (!dayData) return;
 
-            document.getElementById('dayDetailsModalLabel').textContent = `Details for ${new Date(date).toLocaleDateString()}`;
+            document.getElementById('dayDetailsModalLabel').textContent = `Details for ${new Date(date + 'T00:00:00').toLocaleDateString()}`;
 
             let content = '<div class="day-details">';
 
@@ -348,8 +372,8 @@
                     content += `
                         <div class="col-md-6 mb-2">
                             <div class="d-flex align-items-center">
-                                <div class="habit-dot ${status} me-2" style="background-color: ${habit.color};"></div>
-                                <span class="${habit.isCompleted ? 'text-success' : 'text-muted'}">${icon} ${habit.name}</span>
+                                <div class="habit-dot ${status} me-2" style="background-color: ${escapeHtml(habit.color)};"></div>
+                                <span class="${habit.isCompleted ? 'text-success' : 'text-muted'}">${icon} ${escapeHtml(habit.name)}</span>
                             </div>
                         </div>
                     `;
@@ -364,10 +388,10 @@
                     content += `
                         <div class="goal-progress-item mb-2 p-2 bg-light rounded">
                             <div class="d-flex justify-content-between align-items-center">
-                                <span class="fw-medium">${goal.title}</span>
-                                <span class="text-success">+${goal.value} ${goal.unit}</span>
+                                <span class="fw-medium">${escapeHtml(goal.title)}</span>
+                                <span class="text-success">+${escapeHtml(goal.value)} ${escapeHtml(goal.unit || '')}</span>
                             </div>
-                            ${goal.notes ? `<small class="text-muted">${goal.notes}</small>` : ''}
+                            ${goal.notes ? `<small class="text-muted">${escapeHtml(goal.notes)}</small>` : ''}
                         </div>
                     `;
                 });
@@ -386,20 +410,32 @@
         }
 
         function findDayData(date) {
-            // This would find the day data from the current calendar model
-            // For now, return mock data
-            return {
-                habits: [
-                    {name: 'Morning Exercise', isCompleted: true, color: '#10b981'},
-                    {name: 'Read 30 minutes', isCompleted: false, color: '#3b82f6'}
-                ],
-                goals: [
-                    {title: 'Read 12 books', value: 0.5, unit: 'books', notes: 'Finished chapter 3'}
-                ]
-            };
+            for (const week of calendarWeeks) {
+                const days = week.days || [];
+                for (const day of days) {
+                    const dayDate = (day.date || '').substring(0, 10);
+                    if (dayDate === date) {
+                        return {
+                            habits: (day.habitStatuses || []).map(h => ({
+                                name: h.habitTitle,
+                                isCompleted: h.isCompleted,
+                                color: h.color || '#3b82f6'
+                            })),
+                            goals: (day.goalProgress || []).map(g => ({
+                                title: g.goalTitle,
+                                value: g.progressValue,
+                                unit: g.unit || '',
+                                notes: g.notes || ''
+                            }))
+                        };
+                    }
+                }
+            }
+            return { habits: [], goals: [] };
         }
 
         async function exportCalendar(format) {
+            setCalendarLoading(true);
             try {
                 showToast('Preparing export...', 'info');
                 
@@ -430,6 +466,8 @@
             } catch (error) {
                 console.error('Export error:', error);
                 showToast('Export failed. Please try again.', 'error');
+            } finally {
+                setCalendarLoading(false);
             }
         }
         
@@ -460,8 +498,8 @@
                     isActive: habit.isActive,
                     repeatType: habit.repeatType || 'Daily',
                     completionStats: {
-                        totalScheduled: Object.keys(habit.scheduledDates || {}).length,
-                        totalCompleted: Object.keys(habit.completionDates || {}).filter(date => habit.completionDates[date]).length
+                        totalScheduled: Object.values(habit.scheduleData || {}).filter(Boolean).length,
+                        totalCompleted: Object.values(habit.completionData || {}).filter(Boolean).length
                     }
                 })),
                 dailyData: []
@@ -560,21 +598,7 @@
         }
 
         function showToast(message, type) {
-            const toast = document.createElement('div');
-            toast.className = `alert alert-${type === 'success' ? 'success' : 'danger'} alert-dismissible fade show position-fixed`;
-            toast.style.cssText = 'top: 20px; right: 20px; z-index: 1050; min-width: 300px;';
-            toast.innerHTML = `
-                ${message}
-                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-            `;
-
-            document.body.appendChild(toast);
-
-            setTimeout(() => {
-                if (toast.parentNode) {
-                    toast.remove();
-                }
-            }, 3000);
+            window.StreaklyUI.showToast(message, type);
         }
 
         // Handle browser back/forward buttons
@@ -645,9 +669,9 @@
         }
 
         .calendar-day.today {
-            background-color: rgba(59, 130, 246, 0.1);
-            border-color: var(--primary-color);
-            box-shadow: inset 0 0 0 2px rgba(59, 130, 246, 0.2);
+            background-color: var(--brand-soft);
+            border-color: var(--brand);
+            box-shadow: inset 0 0 0 1px var(--brand-border);
         }
 
     .calendar-day-number {
@@ -757,33 +781,44 @@
         background-color: var(--bg-secondary) !important;
     }
 
-@*    @media (max-width: 768px) {
-        .calendar-day
-
-    {
-        min-height: 80px;
-        padding: 0.25rem;
-    }
-
-    .progress-ring {
-        width: 30px;
-        height: 30px;
-    }
-
-        .progress-ring::before {
-            width: 22px;
-            height: 22px;
+    @@media (max-width: 767.98px) {
+        .calendar-container {
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
         }
-
-    .progress-text {
-        font-size: 0.5rem;
+        .calendar-day-header {
+            padding: 0.45rem 0.2rem;
+            font-size: 0.72rem;
+        }
+        .calendar-day {
+            min-height: 66px;
+            padding: 0.3rem;
+        }
+        .calendar-day:hover {
+            transform: none;
+        }
+        .calendar-day-number {
+            font-size: 0.75rem;
+            margin-bottom: 0.15rem;
+        }
+        .progress-ring {
+            width: 28px;
+            height: 28px;
+        }
+        .progress-ring::before {
+            width: 20px;
+            height: 20px;
+        }
+        .progress-text {
+            font-size: 0.5rem;
+        }
+        .habit-dots {
+            display: none;
+        }
+        .goal-progress-indicator {
+            display: none;
+        }
     }
-
-    .calendar-day-number {
-        font-size: 0.75rem;
-    }
-
-    } *@
 </style>
 
 @functions {
@@ -798,7 +833,8 @@
             {
                 var status = habit.IsCompleted ? "✓" : "○";
                 var textClass = habit.IsCompleted ? "text-success" : "text-muted";
-                content += $"<small class='{textClass}'>{status} {habit.HabitTitle}</small><br/>";
+                var safeTitle = System.Net.WebUtility.HtmlEncode(habit.HabitTitle);
+                content += $"<small class='{textClass}'>{status} {safeTitle}</small><br/>";
             }
             if (day.HabitStatuses.Count > 3)
             {
@@ -811,7 +847,9 @@
             content += $"<small class='text-success'><strong>Goal Progress ({day.GoalProgress.Count}):</strong></small><br/>";
             foreach (var progress in day.GoalProgress.Take(2))
             {
-                content += $"<small class='text-success'>⚡ {progress.GoalTitle}: +{progress.ProgressValue} {progress.Unit}</small><br/>";
+                var safeGoal = System.Net.WebUtility.HtmlEncode(progress.GoalTitle);
+                var safeUnit = System.Net.WebUtility.HtmlEncode(progress.Unit ?? string.Empty);
+                content += $"<small class='text-success'>⚡ {safeGoal}: +{progress.ProgressValue} {safeUnit}</small><br/>";
             }
             if (day.GoalProgress.Count > 2)
             {

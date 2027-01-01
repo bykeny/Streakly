@@ -9,6 +9,7 @@ using HabitGoalTrackerApp.Data;
 using HabitGoalTrackerApp.Models;
 using Microsoft.AspNetCore.Authorization;
 using HabitGoalTrackerApp.Services.Interfaces;
+using HabitGoalTrackerApp.Services.ML;
 using Microsoft.AspNetCore.Identity;
 using HabitGoalTrackerApp.Models.ViewModels;
 
@@ -18,11 +19,16 @@ namespace HabitGoalTrackerApp.Controllers
     public class GoalsController : Controller
     {
         private readonly IGoalService _goalService;
+        private readonly IGoalForecastService _goalForecastService;
         private readonly UserManager<ApplicationUser> _userManager;
 
-        public GoalsController(IGoalService goalService, UserManager<ApplicationUser> userManager)
+        public GoalsController(
+            IGoalService goalService,
+            IGoalForecastService goalForecastService,
+            UserManager<ApplicationUser> userManager)
         {
             _goalService = goalService;
+            _goalForecastService = goalForecastService;
             _userManager = userManager;
         }
 
@@ -105,7 +111,8 @@ namespace HabitGoalTrackerApp.Controllers
                 CategoryDisplay = goal.GetCategoryDisplay(),
                 StatusDisplay = goal.GetStatusDisplay(),
                 ProgressEntries = progressEntries.OrderByDescending(p => p.CreatedAt).ToList(),
-                Statistics = statistics
+                Statistics = statistics,
+                Forecast = _goalForecastService.ForecastGoal(goal)
             };
 
             return View(viewModel);

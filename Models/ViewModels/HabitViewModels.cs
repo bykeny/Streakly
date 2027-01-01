@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore.Metadata.Internal;
+﻿using HabitGoalTrackerApp.Services.ML;
+using Microsoft.EntityFrameworkCore.Metadata.Internal;
 using System.ComponentModel.DataAnnotations;
 
 namespace HabitGoalTrackerApp.Models.ViewModels
@@ -70,6 +71,9 @@ namespace HabitGoalTrackerApp.Models.ViewModels
         public List<bool> Last7Days { get; set; } = new();
         public string RepeatScheduleDisplay { get; set; } = string.Empty;
         public bool IsScheduledToday { get; set; } = true;
+        public int? SkipRiskPercentage { get; set; }
+        public string? SkipRiskLevel { get; set; }
+        public string? SkipRiskReason { get; set; }
     }
 
     public class HabitDetailsViewModel
@@ -88,6 +92,9 @@ namespace HabitGoalTrackerApp.Models.ViewModels
         public List<HabitCompletionDay> CompletionHistory { get; set; } = new();
         public string RepeatScheduleDisplay { get; set; } = string.Empty;
         public bool IsScheduledToday { get; set; } = true;
+        public int? SkipRiskPercentage { get; set; }
+        public string? SkipRiskLevel { get; set; }
+        public string? SkipRiskReason { get; set; }
     }
 
     public class HabitCompletionDay
@@ -96,16 +103,21 @@ namespace HabitGoalTrackerApp.Models.ViewModels
         public bool IsCompleted { get; set; }
     }
 
+    public record DashboardDailyRate(DateTime Date, double Rate, int Completed, int Scheduled);
+
     public class DashboardViewModel
     {
         public string UserName { get; set; } = string.Empty;
         public int TotalHabits { get; set; }
         public int CompletedTodayCount { get; set; }
         public int CurrentLongestStreak { get; set; }
+        public int OverallDailyStreak { get; set; }
         public double WeeklyCompletionRate { get; set; }
+        public List<DashboardDailyRate> Last7DaysRates { get; set; } = new();
         public List<HabitListViewModel> TodaysHabits { get; set; } = new();
         public List<GoalSummaryViewModel> ActiveGoals { get; set; } = new();
         public WeeklyInsightsViewModel? WeeklyInsights { get; set; }
+        public MlModelTelemetry? MlTelemetry { get; set; }
     }
 
     public class GoalSummaryViewModel

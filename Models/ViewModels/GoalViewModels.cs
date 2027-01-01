@@ -1,5 +1,6 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using HabitGoalTrackerApp.Models;
+using HabitGoalTrackerApp.Services.ML;
 
 namespace HabitGoalTrackerApp.Models.ViewModels
 {
@@ -118,6 +119,7 @@ namespace HabitGoalTrackerApp.Models.ViewModels
         public string StatusDisplay { get; set; } = string.Empty;
         public List<GoalProgressViewModel> ProgressEntries { get; set; } = new();
         public GoalStatistics Statistics { get; set; } = new();
+        public GoalForecastResult? Forecast { get; set; }
     }
 
     public class AddProgressViewModel

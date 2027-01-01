@@ -40,7 +40,7 @@ namespace HabitGoalTrackerApp.Services.Implementation
             try
             {
                 var message = new MimeMessage();
-                message.From.Add(new MailboxAddress(_emailSettings.FromName, _emailSettings.FromEmail));
+                message.From.Add(new MailboxAddress(_emailSettings.FromName, _emailSettings.FromEmail ?? string.Empty));
                 message.To.Add(new MailboxAddress(toEmail, toEmail));
                 message.Subject = subject;
 
@@ -58,7 +58,7 @@ namespace HabitGoalTrackerApp.Services.Implementation
                     : SecureSocketOptions.None;
                     
                 await client.ConnectAsync(
-                    _emailSettings.SmtpHost, 
+                    _emailSettings.SmtpHost!, 
                     _emailSettings.SmtpPort, 
                     secureSocketOptions);
 
@@ -66,8 +66,8 @@ namespace HabitGoalTrackerApp.Services.Implementation
                 if (_emailSettings.HasCredentials)
                 {
                     await client.AuthenticateAsync(
-                        _emailSettings.SmtpUsername, 
-                        _emailSettings.SmtpPassword);
+                        _emailSettings.SmtpUsername!, 
+                        _emailSettings.SmtpPassword!);
                 }
 
                 // Send email

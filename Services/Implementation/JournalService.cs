@@ -1,41 +1,73 @@
 ﻿using HabitGoalTrackerApp.Data;
 using HabitGoalTrackerApp.Models;
 using HabitGoalTrackerApp.Models.ViewModels;
+using HabitGoalTrackerApp.Services.AI;
 using HabitGoalTrackerApp.Services.Interfaces;
+using HabitGoalTrackerApp.Services.ML;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace HabitGoalTrackerApp.Services.Implementation
 {
     public class JournalService : IJournalService
     {
         private readonly ApplicationDbContext _context;
+        private readonly TimeProvider _timeProvider;
+        private readonly IMemoryCache _cache;
+        private readonly IJournalEmbeddingQueue _embeddingQueue;
 
-        public JournalService(ApplicationDbContext context)
+        public JournalService(
+            ApplicationDbContext context,
+            TimeProvider timeProvider,
+            IMemoryCache cache,
+            IJournalEmbeddingQueue embeddingQueue)
         {
             _context = context;
+            _timeProvider = timeProvider;
+            _cache = cache;
+            _embeddingQueue = embeddingQueue;
         }
 
         public async Task<IEnumerable<JournalEntryListViewModel>> GetUserJournalEntriesAsync(
             string userId, int page = 1, int pageSize = 10, string? searchTerm = null, string? tag = null)
         {
+            if (page < 1) page = 1;
+            if (pageSize < 1) pageSize = 10;
+
             var query = _context.JournalEntries
                 .Where(j => j.UserId == userId);
 
-            if (!string.IsNullOrEmpty(searchTerm))
+            if (!string.IsNullOrWhiteSpace(searchTerm))
             {
-                query = query.Where(j => j.Title.Contains(searchTerm) || j.Content.Contains(searchTerm));
+                var term = searchTerm.Trim();
+                query = query.Where(j => j.Title.Contains(term) || j.Content.Contains(term));
             }
 
-            if (!string.IsNullOrEmpty(tag))
+            List<JournalEntry> entries;
+            if (!string.IsNullOrWhiteSpace(tag))
             {
-                query = query.Where(j => j.Tags != null && j.Tags.Contains(tag));
-            }
+                var normalizedTag = tag.Trim();
+                // Load candidate entries containing the token, then match exact comma-delimited tag (case-insensitive)
+                // so searching for "art" never matches "heart".
+                var candidates = await query
+                    .Where(j => j.Tags != null && j.Tags.Contains(normalizedTag))
+                    .OrderByDescending(j => j.CreatedAt)
+                    .ToListAsync();
 
-            var entries = await query
-                .OrderByDescending(j => j.CreatedAt)
-                .Skip((page - 1) * pageSize)
-                .Take(pageSize)
-                .ToListAsync();
+                entries = candidates
+                    .Where(j => j.GetTags().Any(t => string.Equals(t, normalizedTag, StringComparison.OrdinalIgnoreCase)))
+                    .Skip((page - 1) * pageSize)
+                    .Take(pageSize)
+                    .ToList();
+            }
+            else
+            {
+                entries = await query
+                    .OrderByDescending(j => j.CreatedAt)
+                    .Skip((page - 1) * pageSize)
+                    .Take(pageSize)
+                    .ToListAsync();
+            }
 
             return entries.Select(j => new JournalEntryListViewModel
             {
@@ -79,6 +111,7 @@ namespace HabitGoalTrackerApp.Services.Implementation
 
         public async Task<JournalEntry> CreateJournalEntryAsync(CreateJournalEntryViewModel model, string userId)
         {
+            var now = _timeProvider.GetUtcNow().UtcDateTime;
             var entry = new JournalEntry
             {
                 Title = model.Title,
@@ -86,21 +119,24 @@ namespace HabitGoalTrackerApp.Services.Implementation
                 Mood = model.Mood,
                 IsFavorite = model.IsFavorite,
                 UserId = userId,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
+                CreatedAt = now,
+                UpdatedAt = now
             };
 
             if (!string.IsNullOrEmpty(model.TagsInput))
             {
                 var tags = model.TagsInput.Split(',', StringSplitOptions.RemoveEmptyEntries)
-                    .Select(tag => tag.Trim())
-                    .Where(tag => !string.IsNullOrEmpty(tag))
+                    .Select(t => t.Trim())
+                    .Where(t => !string.IsNullOrEmpty(t))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
                 entry.SetTags(tags);
             }
 
             _context.JournalEntries.Add(entry);
             await _context.SaveChangesAsync();
+            _cache.Remove(MlCacheKeys.HabitRisk(userId, StreakCalculator.GetUserLocalToday(_timeProvider)));
+            await _embeddingQueue.EnqueueAsync(entry.Id);
             return entry;
         }
 
@@ -115,13 +151,14 @@ namespace HabitGoalTrackerApp.Services.Implementation
             entry.Content = model.Content;
             entry.Mood = model.Mood;
             entry.IsFavorite = model.IsFavorite;
-            entry.UpdatedAt = DateTime.UtcNow;
+            entry.UpdatedAt = _timeProvider.GetUtcNow().UtcDateTime;
 
             if (!string.IsNullOrEmpty(model.TagsInput))
             {
                 var tags = model.TagsInput.Split(',', StringSplitOptions.RemoveEmptyEntries)
-                    .Select(tag => tag.Trim())
-                    .Where(tag => !string.IsNullOrEmpty(tag))
+                    .Select(t => t.Trim())
+                    .Where(t => !string.IsNullOrEmpty(t))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
                 entry.SetTags(tags);
             }
@@ -131,6 +168,7 @@ namespace HabitGoalTrackerApp.Services.Implementation
             }
 
             await _context.SaveChangesAsync();
+            await _embeddingQueue.EnqueueAsync(entry.Id);
             return true;
         }
 
@@ -154,7 +192,7 @@ namespace HabitGoalTrackerApp.Services.Implementation
             if (entry == null) return false;
 
             entry.IsFavorite = !entry.IsFavorite;
-            entry.UpdatedAt = DateTime.UtcNow;
+            entry.UpdatedAt = _timeProvider.GetUtcNow().UtcDateTime;
 
             await _context.SaveChangesAsync();
             return true;
@@ -166,8 +204,9 @@ namespace HabitGoalTrackerApp.Services.Implementation
                 .Where(j => j.UserId == userId)
                 .ToListAsync();
 
-            var thisMonth = DateTime.Now.Month;
-            var thisYear = DateTime.Now.Year;
+            var today = StreakCalculator.GetUserLocalToday(_timeProvider);
+            var thisMonth = today.Month;
+            var thisYear = today.Year;
 
             var stats = new JournalStatsViewModel
             {
@@ -180,26 +219,21 @@ namespace HabitGoalTrackerApp.Services.Implementation
 
             stats.AverageWordsPerEntry = stats.TotalEntries > 0 ? (double)stats.TotalWords / stats.TotalEntries : 0;
 
-            // Calculate mood distribution
             stats.MoodDistribution = entries
                 .GroupBy(e => e.Mood)
                 .ToDictionary(g => g.Key, g => g.Count());
 
-            // Calculate streaks
-            var streaks = CalculateStreaks(entries);
+            var streaks = CalculateStreaks(entries, today);
             stats.CurrentStreak = streaks.currentStreak;
             stats.LongestStreak = streaks.longestStreak;
 
-            // Get popular tags
-            var allTags = entries
+            stats.PopularTags = entries
                 .SelectMany(e => e.GetTags())
                 .GroupBy(tag => tag, StringComparer.OrdinalIgnoreCase)
                 .OrderByDescending(g => g.Count())
                 .Take(10)
                 .Select(g => g.Key)
                 .ToList();
-
-            stats.PopularTags = allTags;
 
             return stats;
         }
@@ -211,60 +245,52 @@ namespace HabitGoalTrackerApp.Services.Implementation
                 .Select(j => j.Tags)
                 .ToListAsync();
 
-            var allTags = entries
+            return entries
                 .SelectMany(tags => tags!.Split(',', StringSplitOptions.RemoveEmptyEntries))
                 .Select(tag => tag.Trim())
                 .Where(tag => !string.IsNullOrEmpty(tag))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(tag => tag)
                 .ToList();
-
-            return allTags;
         }
 
-        private string GetContentPreview(string content, int maxLength)
+        private static string GetContentPreview(string content, int maxLength)
         {
             if (string.IsNullOrEmpty(content)) return string.Empty;
-
             if (content.Length <= maxLength) return content;
-
             return content.Substring(0, maxLength) + "...";
         }
 
-        private int CountWords(string text)
+        private static int CountWords(string text)
         {
             if (string.IsNullOrEmpty(text)) return 0;
-
-            return text.Split(new char[] { ' ', '\t', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries).Length;
+            return text.Split([' ', '\t', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries).Length;
         }
 
-        private (int currentStreak, int longestStreak) CalculateStreaks(List<JournalEntry> entries)
+        private static (int currentStreak, int longestStreak) CalculateStreaks(List<JournalEntry> entries, DateTime today)
         {
-            if (!entries.Any()) return (0, 0);
+            if (entries.Count == 0) return (0, 0);
 
             var entriesByDate = entries
-                .GroupBy(e => e.CreatedAt.Date)
-                .OrderBy(g => g.Key)
-                .Select(g => g.Key)
+                .Select(e => e.CreatedAt.Date)
+                .Distinct()
+                .OrderBy(d => d)
                 .ToList();
 
+            var dateSet = entriesByDate.ToHashSet();
             var currentStreak = 0;
-            var longestStreak = 0;
-            var tempStreak = 0;
+            var checkDate = dateSet.Contains(today.Date) ? today.Date : today.Date.AddDays(-1);
 
-            var currentDate = DateTime.Today;
-            var hasEntryToday = entriesByDate.Contains(currentDate);
-            var checkDate = hasEntryToday ? currentDate : currentDate.AddDays(-1);
-
-            // Calculate current streak
-            while (entriesByDate.Contains(checkDate))
+            while (dateSet.Contains(checkDate))
             {
                 currentStreak++;
                 checkDate = checkDate.AddDays(-1);
             }
 
-            // Calculate longest streak
+            var longestStreak = 0;
+            var tempStreak = 0;
             DateTime? previousDate = null;
+
             foreach (var date in entriesByDate)
             {
                 if (previousDate == null || date == previousDate.Value.AddDays(1))

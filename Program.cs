@@ -1,53 +1,84 @@
+using System.Security.Claims;
+using System.Threading.RateLimiting;
+using HabitGoalTrackerApp.Authentication;
 using HabitGoalTrackerApp.Data;
+using HabitGoalTrackerApp.Endpoints;
 using HabitGoalTrackerApp.Models;
+using HabitGoalTrackerApp.Services.AI;
+using HabitGoalTrackerApp.Services.Background;
 using HabitGoalTrackerApp.Services.Implementation;
 using HabitGoalTrackerApp.Services.Interfaces;
+using HabitGoalTrackerApp.Services.ML;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Pgvector.EntityFrameworkCore;
+using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddServiceDefaults();
 
-// Add services to the container.
 // Database configuration:
-// - If DATABASE_URL environment variable is set, use SQL Server with that connection string
-// - Otherwise, in Production environment, use in-memory database (for quick testing without SQL Server)
+// - If DATABASE_URL environment variable is set, use PostgreSQL with that connection string (key-value or URI)
+// - Else if Aspire injected ConnectionStrings:streakly, use PostgreSQL
+// - Otherwise, in Production environment, use in-memory database (for quick testing without PostgreSQL)
 // - In Development, use the connection string from appsettings.json
 var databaseUrl = Environment.GetEnvironmentVariable("DATABASE_URL");
-var useInMemory = false;
+var aspireConn = builder.Configuration.GetConnectionString("streakly");
+var healthChecksBuilder = builder.Services.AddHealthChecks()
+    .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"]);
 
-if (!string.IsNullOrEmpty(databaseUrl))
+if (!string.IsNullOrWhiteSpace(databaseUrl))
 {
-    // DATABASE_URL explicitly provided - use SQL Server
-    Console.WriteLine("Using SQL Server database (DATABASE_URL provided)");
+    var normalized = PostgresConnectionStringHelper.Normalize(databaseUrl);
+    Console.WriteLine("Using PostgreSQL database (DATABASE_URL provided)");
     builder.Services.AddDbContext<ApplicationDbContext>(options =>
-        options.UseSqlServer(databaseUrl));
+        options.UseNpgsql(normalized, o => o.UseVector()));
+    healthChecksBuilder.AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
+}
+else if (!string.IsNullOrWhiteSpace(aspireConn))
+{
+    var normalized = PostgresConnectionStringHelper.Normalize(aspireConn);
+    Console.WriteLine("Using PostgreSQL database (Aspire ConnectionStrings:streakly)");
+    builder.Services.AddDbContext<ApplicationDbContext>(options =>
+        options.UseNpgsql(normalized, o => o.UseVector()));
+    healthChecksBuilder.AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
 }
 else if (builder.Environment.IsProduction())
 {
-    // Production without DATABASE_URL - use in-memory database
     Console.WriteLine("WARNING: No DATABASE_URL provided. Using in-memory database (data will be lost on restart).");
     builder.Services.AddDbContext<ApplicationDbContext>(options =>
         options.UseInMemoryDatabase("HabitGoalTrackerInMemory"));
-    useInMemory = true;
+    healthChecksBuilder.AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
 }
 else
 {
-    // Development - use connection string from appsettings.json
-    var connectionString = builder.Configuration.GetConnectionString("HabitGoalConnection") 
+    var connectionString = builder.Configuration.GetConnectionString("HabitGoalConnection")
         ?? throw new InvalidOperationException("Connection string 'HabitGoalConnection' not found.");
-    Console.WriteLine("Using SQL Server database (from appsettings.json)");
+    var normalized = PostgresConnectionStringHelper.Normalize(connectionString);
+    Console.WriteLine("Using PostgreSQL database (from appsettings.json)");
     builder.Services.AddDbContext<ApplicationDbContext>(options =>
-        options.UseSqlServer(connectionString));
+        options.UseNpgsql(normalized, o => o.UseVector()));
+    healthChecksBuilder.AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
 }
+
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddMemoryCache();
+builder.Services.AddDistributedMemoryCache();
+builder.Services.AddStreaklyAi(builder.Configuration);
 
 // Configure Identity with custom options (no default UI)
-builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options => {
+builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
+{
     // Sign-in settings
     options.SignIn.RequireConfirmedAccount = false;
     options.SignIn.RequireConfirmedEmail = true;
-    
+
     // Password settings
     options.Password.RequireDigit = true;
     options.Password.RequireLowercase = true;
@@ -55,12 +86,12 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options => {
     options.Password.RequireUppercase = true;
     options.Password.RequiredLength = 6;
     options.Password.RequiredUniqueChars = 1;
-    
+
     // Lockout settings
     options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
     options.Lockout.MaxFailedAccessAttempts = 5;
     options.Lockout.AllowedForNewUsers = true;
-    
+
     // User settings
     options.User.RequireUniqueEmail = true;
 })
@@ -79,6 +110,63 @@ builder.Services.ConfigureApplicationCookie(options =>
 });
 
 builder.Services.AddControllersWithViews();
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer((document, context, ct) =>
+    {
+        document.Info.Title = "Streakly";
+        document.Info.Version = "v1";
+        document.Info.Description = "REST API for habits, measurable goals, ML.NET skip-risk & SSA forecasts, pgvector semantic journal search, and AI coaching.";
+        return Task.CompletedTask;
+    });
+});
+
+// Register Personal Access Token authentication scheme alongside Identity cookies
+builder.Services.AddAuthentication()
+    .AddScheme<AuthenticationSchemeOptions, PatAuthenticationHandler>(PatAuthenticationHandler.SchemeName, _ => { });
+
+// Authorization policies for REST API v1 and MCP Server
+builder.Services.AddAuthorizationBuilder()
+    .AddPolicy("ApiAccess", policy => policy
+        .AddAuthenticationSchemes(IdentityConstants.ApplicationScheme, PatAuthenticationHandler.SchemeName)
+        .RequireAuthenticatedUser())
+    .AddPolicy("ApiWrite", policy => policy
+        .AddAuthenticationSchemes(IdentityConstants.ApplicationScheme, PatAuthenticationHandler.SchemeName)
+        .RequireAssertion(ctx =>
+            ctx.User.Identity?.IsAuthenticated == true &&
+            (ctx.User.Identity.AuthenticationType != PatAuthenticationHandler.SchemeName ||
+             ctx.User.HasClaim("scope", "write"))))
+    .AddPolicy("McpAccess", policy => policy
+        .AddAuthenticationSchemes(PatAuthenticationHandler.SchemeName)
+        .RequireAuthenticatedUser()
+        .RequireClaim("scope", "mcp"));
+
+// Rate limiting for expensive AI / semantic search / MCP endpoints
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("ai-endpoints", httpContext =>
+    {
+        var partitionKey = httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? httpContext.Connection.RemoteIpAddress?.ToString()
+            ?? "anonymous";
+
+        return RateLimitPartition.GetSlidingWindowLimiter(partitionKey, _ => new SlidingWindowRateLimiterOptions
+        {
+            PermitLimit = 20,
+            Window = TimeSpan.FromMinutes(1),
+            SegmentsPerWindow = 4,
+            QueueLimit = 0
+        });
+    });
+});
+
+// Register Streakly MCP Server over Streamable HTTP
+builder.Services.AddMcpServer()
+    .WithHttpTransport()
+    .WithToolsFromAssembly()
+    .WithResourcesFromAssembly()
+    .WithPromptsFromAssembly();
 
 // Configure email settings
 var emailSettings = builder.Configuration.GetSection("EmailSettings").Get<EmailSettings>() ?? new EmailSettings();
@@ -93,6 +181,13 @@ builder.Services.AddScoped<IGoalService, GoalService>();
 builder.Services.AddScoped<ICalendarService, CalendarService>();
 builder.Services.AddScoped<IJournalService, JournalService>();
 builder.Services.AddScoped<IInsightsService, InsightsService>();
+builder.Services.AddScoped<IProfileService, ProfileService>();
+builder.Services.AddScoped<IHabitRiskPredictionService, HabitRiskPredictionService>();
+builder.Services.AddScoped<IGoalForecastService, GoalForecastService>();
+builder.Services.AddScoped<IApiTokenService, ApiTokenService>();
+builder.Services.AddScoped<INotificationDispatchService, NotificationDispatchService>();
+builder.Services.AddHostedService<NotificationSchedulerService>();
+builder.Services.AddScoped<DemoDataSeeder>();
 
 var app = builder.Build();
 
@@ -103,47 +198,57 @@ if (app.Environment.IsDevelopment())
 }
 else
 {
-    app.UseExceptionHandler("/home/error");
-    // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
+    app.UseExceptionHandler("/error");
     app.UseHsts();
 }
 
 app.UseHttpsRedirection();
 app.UseRouting();
 
+app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
-// Serve dynamically uploaded files (e.g., profile images)
+// Serve static files directly from wwwroot (reliable in both Development and Production runs)
 app.UseStaticFiles();
 
-// Serve pre-built static assets with fingerprinting
-app.MapStaticAssets();
+app.MapHealthChecks("/health/live", new HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("live")
+});
+
+app.MapHealthChecks("/health/ready", new HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("ready")
+});
 
 app.MapControllerRoute(
     name: "default",
-    pattern: "{controller=Home}/{action=Index}/{id?}")
-    .WithStaticAssets();
+    pattern: "{controller=Home}/{action=Index}/{id?}");
 
 // Enable attribute routing
 app.MapControllers();
 
-// Only map Razor Pages if you still need them for other features
-// Remove this line to completely disable Identity Razor Pages
-// app.MapRazorPages().WithStaticAssets();
+// OpenAPI + Scalar interactive documentation + Minimal API v1
+app.MapOpenApi();
+app.MapScalarApiReference(options => options.WithTitle("Streakly | v1"));
+app.MapStreaklyApiV1();
+
+// Streakly MCP Server endpoint (Streamable HTTP, PAT-authenticated)
+app.MapMcp("/mcp")
+    .RequireAuthorization("McpAccess")
+    .RequireRateLimiting("ai-endpoints");
 
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    
-    // Check if using in-memory database (doesn't support migrations)
+
     if (db.Database.IsInMemory())
     {
-        // Ensure schema is created for in-memory database
         db.Database.EnsureCreated();
     }
     else
     {
-        // Apply pending migrations for SQL Server
         db.Database.Migrate();
     }
 }
@@ -152,3 +257,35 @@ app.Run();
 
 // Make Program class accessible to integration tests
 public partial class Program { }
+
+public sealed class DatabaseHealthCheck : IHealthCheck
+{
+    private readonly ApplicationDbContext _dbContext;
+
+    public DatabaseHealthCheck(ApplicationDbContext dbContext)
+    {
+        _dbContext = dbContext;
+    }
+
+    public async Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context,
+        CancellationToken cancellationToken = default)
+    {
+        if (_dbContext.Database.IsInMemory())
+        {
+            return HealthCheckResult.Healthy("In-memory database active.");
+        }
+
+        try
+        {
+            var canConnect = await _dbContext.Database.CanConnectAsync(cancellationToken);
+            return canConnect
+                ? HealthCheckResult.Healthy("PostgreSQL connection healthy.")
+                : HealthCheckResult.Unhealthy("Unable to connect to PostgreSQL.");
+        }
+        catch (Exception ex)
+        {
+            return HealthCheckResult.Unhealthy("Database health check failed.", ex);
+        }
+    }
+}

@@ -370,3 +370,6 @@ terraform.tfstate.*
 # Sensitive variables
 terraform.tfvars
 *.tfvars
+
+# Local agent skills
+.agents/

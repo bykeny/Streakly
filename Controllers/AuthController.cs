@@ -1,3 +1,4 @@
+using HabitGoalTrackerApp.Data;
 using HabitGoalTrackerApp.Models;
 using HabitGoalTrackerApp.Models.ViewModels;
 using Microsoft.AspNetCore.Authentication;
@@ -18,17 +19,20 @@ namespace HabitGoalTrackerApp.Controllers
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly ILogger<AuthController> _logger;
         private readonly IEmailSender _emailSender;
+        private readonly DemoDataSeeder _demoDataSeeder;
 
         public AuthController(
             SignInManager<ApplicationUser> signInManager,
             UserManager<ApplicationUser> userManager,
             ILogger<AuthController> logger,
-            IEmailSender emailSender)
+            IEmailSender emailSender,
+            DemoDataSeeder demoDataSeeder)
         {
             _signInManager = signInManager;
             _userManager = userManager;
             _logger = logger;
             _emailSender = emailSender;
+            _demoDataSeeder = demoDataSeeder;
         }
 
         #region Login
@@ -38,13 +42,11 @@ namespace HabitGoalTrackerApp.Controllers
         [HttpGet]
         public async Task<IActionResult> Login(string? returnUrl = null)
         {
-            // If user is already authenticated, redirect to dashboard
             if (User.Identity?.IsAuthenticated == true)
             {
                 return RedirectToAction("Index", "Dashboard");
             }
 
-            // Clear the existing external cookie to ensure a clean login process
             await HttpContext.SignOutAsync(IdentityConstants.ExternalScheme);
 
             ViewData["ReturnUrl"] = returnUrl;
@@ -61,19 +63,16 @@ namespace HabitGoalTrackerApp.Controllers
 
             if (ModelState.IsValid)
             {
-                // This doesn't count login failures towards account lockout
-                // To enable password failures to trigger account lockout, set lockoutOnFailure: true
                 var result = await _signInManager.PasswordSignInAsync(
                     model.Email,
                     model.Password,
                     model.RememberMe,
-                    lockoutOnFailure: false);
+                    lockoutOnFailure: true);
 
                 if (result.Succeeded)
                 {
                     _logger.LogInformation("User logged in.");
 
-                    // Update last login time
                     var user = await _userManager.FindByEmailAsync(model.Email);
                     if (user != null)
                     {
@@ -85,13 +84,18 @@ namespace HabitGoalTrackerApp.Controllers
                 }
                 if (result.RequiresTwoFactor)
                 {
-                    // Redirect to two-factor authentication page if needed
-                    return RedirectToAction(nameof(LoginWith2fa), new { ReturnUrl = model.ReturnUrl, RememberMe = model.RememberMe });
+                    ModelState.AddModelError(string.Empty, "Two-factor authentication is not yet supported.");
+                    return View(model);
                 }
                 if (result.IsLockedOut)
                 {
                     _logger.LogWarning("User account locked out.");
-                    ModelState.AddModelError(string.Empty, "This account has been locked out. Please try again later.");
+                    ModelState.AddModelError(string.Empty, "This account has been locked out due to multiple failed attempts. Please try again in 5 minutes.");
+                    return View(model);
+                }
+                if (result.IsNotAllowed)
+                {
+                    ModelState.AddModelError(string.Empty, "Please confirm your email address before signing in.");
                     return View(model);
                 }
                 else
@@ -101,7 +105,6 @@ namespace HabitGoalTrackerApp.Controllers
                 }
             }
 
-            // If we got this far, something failed, redisplay form
             return View(model);
         }
 
@@ -114,7 +117,6 @@ namespace HabitGoalTrackerApp.Controllers
         [HttpGet]
         public IActionResult Register(string? returnUrl = null)
         {
-            // If user is already authenticated, redirect to dashboard
             if (User.Identity?.IsAuthenticated == true)
             {
                 return RedirectToAction("Index", "Dashboard");
@@ -140,9 +142,9 @@ namespace HabitGoalTrackerApp.Controllers
                     Email = model.Email,
                     FirstName = model.FirstName,
                     LastName = model.LastName,
-                    EmailConfirmed = false, // Require email confirmation
+                    EmailConfirmed = false,
                     CreatedAt = DateTime.UtcNow,
-                    LastLoginAt = DateTime.UtcNow
+                    LastLoginAt = null
                 };
 
                 var result = await _userManager.CreateAsync(user, model.Password);
@@ -151,14 +153,13 @@ namespace HabitGoalTrackerApp.Controllers
                 {
                     _logger.LogInformation("User created a new account with password.");
 
-                    // Generate email confirmation token
                     var code = await _userManager.GenerateEmailConfirmationTokenAsync(user);
                     code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
 
                     var callbackUrl = Url.Action(
                         "ConfirmEmail",
                         "Auth",
-                        new { userId = user.Id, code = code },
+                        new { userId = user.Id, code },
                         protocol: Request.Scheme);
 
                     await _emailSender.SendEmailAsync(
@@ -180,7 +181,6 @@ namespace HabitGoalTrackerApp.Controllers
                 }
             }
 
-            // If we got this far, something failed, redisplay form
             return View(model);
         }
 
@@ -206,11 +206,21 @@ namespace HabitGoalTrackerApp.Controllers
             var user = await _userManager.FindByIdAsync(userId);
             if (user == null)
             {
-                return NotFound($"Unable to load user with ID '{userId}'.");
+                return View("ConfirmEmailError");
             }
 
-            code = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(code));
-            var result = await _userManager.ConfirmEmailAsync(user, code);
+            string decodedCode;
+            try
+            {
+                decodedCode = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(code));
+            }
+            catch (Exception ex) when (ex is FormatException or ArgumentException)
+            {
+                _logger.LogWarning(ex, "Malformed email confirmation token for user {UserId}.", userId);
+                return View("ConfirmEmailError");
+            }
+
+            var result = await _userManager.ConfirmEmailAsync(user, decodedCode);
 
             if (result.Succeeded)
             {
@@ -218,16 +228,30 @@ namespace HabitGoalTrackerApp.Controllers
                 TempData["SuccessMessage"] = "Thank you for confirming your email. You can now log in.";
                 return View("ConfirmEmailSuccess");
             }
-            else
-            {
-                _logger.LogWarning("Error confirming email for user {UserId}.", userId);
-                return View("ConfirmEmailError");
-            }
+
+            _logger.LogWarning("Error confirming email for user {UserId}.", userId);
+            return View("ConfirmEmailError");
         }
 
         #endregion
 
         #region Logout
+
+        // POST: /auth/demo-login
+        [Route("auth/demo-login")]
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DemoLogin()
+        {
+            var demoUser = await _demoDataSeeder.EnsureDemoUserSeededAsync();
+            await _signInManager.SignInAsync(demoUser, isPersistent: false);
+
+            demoUser.LastLoginAt = DateTime.UtcNow;
+            await _userManager.UpdateAsync(demoUser);
+
+            _logger.LogInformation("Demo user signed in.");
+            return RedirectToAction("Index", "Dashboard");
+        }
 
         // POST: /auth/logout
         [Route("auth/logout")]
@@ -242,10 +266,8 @@ namespace HabitGoalTrackerApp.Controllers
             {
                 return LocalRedirect(returnUrl);
             }
-            else
-            {
-                return RedirectToAction("Index", "Home");
-            }
+
+            return RedirectToAction("Index", "Home");
         }
 
         #endregion
@@ -269,15 +291,12 @@ namespace HabitGoalTrackerApp.Controllers
             if (ModelState.IsValid)
             {
                 var user = await _userManager.FindByEmailAsync(model.Email);
-                
-                // Don't reveal that the user does not exist or is not confirmed
-                // Always show the confirmation page for security reasons
+
                 if (user == null || !(await _userManager.IsEmailConfirmedAsync(user)))
                 {
                     return RedirectToAction(nameof(ForgotPasswordConfirmation));
                 }
 
-                // Generate password reset token
                 var code = await _userManager.GeneratePasswordResetTokenAsync(user);
                 code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
 
@@ -294,12 +313,11 @@ namespace HabitGoalTrackerApp.Controllers
                         "Reset Password",
                         $"Please reset your password by <a href='{HtmlEncoder.Default.Encode(callbackUrl!)}'>clicking here</a>.");
 
-                    _logger.LogInformation("Password reset email sent to {Email}", model.Email);
+                    _logger.LogInformation("Password reset email sent.");
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Error sending password reset email to {Email}", model.Email);
-                    // Still redirect to confirmation for security, but log the error
+                    _logger.LogError(ex, "Error sending password reset email.");
                 }
 
                 return RedirectToAction(nameof(ForgotPasswordConfirmation));
@@ -330,13 +348,7 @@ namespace HabitGoalTrackerApp.Controllers
                 return BadRequest("A code must be supplied for password reset.");
             }
 
-            // Keep the code in its encoded form
-            var model = new ResetPasswordViewModel
-            {
-                Code = code
-            };
-
-            return View(model);
+            return View(new ResetPasswordViewModel { Code = code });
         }
 
         // POST: /auth/reset-password
@@ -353,16 +365,24 @@ namespace HabitGoalTrackerApp.Controllers
             var user = await _userManager.FindByEmailAsync(model.Email);
             if (user == null)
             {
-                // Don't reveal that the user does not exist
                 return RedirectToAction(nameof(ResetPasswordConfirmation));
             }
 
-            // Decode the token before passing to ResetPasswordAsync
-            var decodedCode = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(model.Code));
+            string decodedCode;
+            try
+            {
+                decodedCode = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(model.Code));
+            }
+            catch (Exception ex) when (ex is FormatException or ArgumentException)
+            {
+                _logger.LogWarning(ex, "Malformed password reset token supplied.");
+                return BadRequest("Invalid password reset token.");
+            }
+
             var result = await _userManager.ResetPasswordAsync(user, decodedCode, model.Password);
             if (result.Succeeded)
             {
-                _logger.LogInformation("Password reset successful for user {Email}", model.Email);
+                _logger.LogInformation("Password reset successful.");
                 return RedirectToAction(nameof(ResetPasswordConfirmation));
             }
 
@@ -391,22 +411,6 @@ namespace HabitGoalTrackerApp.Controllers
         [HttpGet]
         public IActionResult AccessDenied()
         {
-            return View();
-        }
-
-        #endregion
-
-        #region Two-Factor Authentication (Optional Placeholder)
-
-        // GET: /auth/login-with-2fa
-        [Route("auth/login-with-2fa")]
-        [HttpGet]
-        public IActionResult LoginWith2fa(bool rememberMe, string? returnUrl = null)
-        {
-            // Placeholder for two-factor authentication
-            // Implement if needed
-            ViewData["ReturnUrl"] = returnUrl;
-            ViewData["RememberMe"] = rememberMe;
             return View();
         }
 

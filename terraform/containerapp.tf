@@ -4,13 +4,18 @@ resource "azurerm_container_app" "streakly" {
   container_app_environment_id = azurerm_container_app_environment.streakly.id
   revision_mode                = "Single"
 
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.streakly.id]
+  }
+
   template {
     container {
-      name   = "streakly"
-      image  = var.image_name
+      name  = "streakly"
+      image = var.image_name
 
-      cpu    = 0.25
-      memory = "0.5Gi"
+      cpu    = 0.5
+      memory = "1.0Gi"
 
       env {
         name  = "ASPNETCORE_ENVIRONMENT"
@@ -18,13 +23,18 @@ resource "azurerm_container_app" "streakly" {
       }
 
       env {
-        name        = "EmailSettings__SmtpHost"
-        secret_name = "smtp-host"
+        name        = "DATABASE_URL"
+        secret_name = "database-url"
       }
 
       env {
-        name        = "EmailSettings__SmtpPort"
-        secret_name = "smtp-port"
+        name  = "EmailSettings__SmtpHost"
+        value = var.smtp_host
+      }
+
+      env {
+        name  = "EmailSettings__SmtpPort"
+        value = var.smtp_port
       }
 
       env {
@@ -38,23 +48,60 @@ resource "azurerm_container_app" "streakly" {
       }
 
       env {
-        name        = "EmailSettings__FromEmail"
-        secret_name = "smtp-from-email"
+        name  = "EmailSettings__FromEmail"
+        value = var.smtp_from_email
       }
 
       env {
-        name        = "EmailSettings__FromName"
-        secret_name = "smtp-from-name"
+        name  = "EmailSettings__FromName"
+        value = var.smtp_from_name
       }
 
       env {
-        name        = "EmailSettings__UseSsl"
-        secret_name = "smtp-use-ssl"
+        name  = "EmailSettings__UseSsl"
+        value = var.smtp_use_ssl
+      }
+
+      env {
+        name  = "AI__Provider"
+        value = var.ai_provider
+      }
+
+      env {
+        name        = "AI__OpenAI__ApiKey"
+        secret_name = "ai-openai-api-key"
+      }
+
+      env {
+        name  = "AI__OpenAI__Endpoint"
+        value = var.ai_openai_endpoint
+      }
+
+      env {
+        name  = "AI__OpenAI__ChatModel"
+        value = var.ai_chat_model
+      }
+
+      env {
+        name  = "AI__OpenAI__EmbeddingModel"
+        value = var.ai_embedding_model
       }
 
       env {
         name  = "APPLICATIONINSIGHTS_CONNECTION_STRING"
         value = azurerm_application_insights.streakly.connection_string
+      }
+
+      liveness_probe {
+        transport = "HTTP"
+        port      = 8080
+        path      = "/health/live"
+      }
+
+      readiness_probe {
+        transport = "HTTP"
+        port      = 8080
+        path      = "/health/ready"
       }
     }
 
@@ -67,43 +114,34 @@ resource "azurerm_container_app" "streakly" {
     target_port      = 8080
 
     traffic_weight {
-      percentage       = 100
-      latest_revision  = true
+      percentage      = 100
+      latest_revision = true
     }
   }
 
   secret {
-    name  = "smtp-host"
-    value = var.smtp_host
+    name                = "database-url"
+    key_vault_secret_id = azurerm_key_vault_secret.database_url.versionless_id
+    identity            = azurerm_user_assigned_identity.streakly.id
   }
 
   secret {
-    name  = "smtp-port"
-    value = var.smtp_port
+    name                = "smtp-username"
+    key_vault_secret_id = azurerm_key_vault_secret.smtp_username.versionless_id
+    identity            = azurerm_user_assigned_identity.streakly.id
   }
 
   secret {
-    name  = "smtp-username"
-    value = var.smtp_username
+    name                = "smtp-password"
+    key_vault_secret_id = azurerm_key_vault_secret.smtp_password.versionless_id
+    identity            = azurerm_user_assigned_identity.streakly.id
   }
 
   secret {
-    name  = "smtp-password"
-    value = var.smtp_password
+    name                = "ai-openai-api-key"
+    key_vault_secret_id = azurerm_key_vault_secret.ai_openai_api_key.versionless_id
+    identity            = azurerm_user_assigned_identity.streakly.id
   }
 
-  secret {
-    name  = "smtp-from-email"
-    value = var.smtp_from_email
-  }
-
-  secret {
-    name  = "smtp-from-name"
-    value = var.smtp_from_name
-  }
-
-  secret {
-    name  = "smtp-use-ssl"
-    value = var.smtp_use_ssl
-  }
+  depends_on = [azurerm_role_assignment.app_kv_secrets_user]
 }

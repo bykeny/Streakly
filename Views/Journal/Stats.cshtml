@@ -4,23 +4,15 @@
     ViewData["Title"] = "Journal Statistics";
 }
 
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
     <div>
-        <h1 class="h2 mb-1">Journal Statistics</h1>
-        <p class="text-muted mb-0">Insights into your journaling journey</p>
+        <h1 class="h3 fw-bold mb-1">Journal stats</h1>
+        <p class="small mb-0" style="color: var(--text-secondary);">Writing volume and mood trends over time.</p>
     </div>
-    <div class="d-flex gap-2">
-        <a asp-action="Index" class="btn btn-outline-primary">
-            <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="me-2">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path>
-            </svg>
-            Back to Journal
-        </a>
+    <div class="d-flex flex-wrap gap-2">
+        <a asp-action="Index" class="btn btn-outline-secondary">Back to journal</a>
         <a asp-action="Create" class="btn btn-primary">
-            <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="me-2">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
-            </svg>
-            New Entry
+            <i class="fa-solid fa-plus" aria-hidden="true"></i><span>New entry</span>
         </a>
     </div>
 </div>
@@ -151,6 +143,9 @@
             <div class="card-body">
                 @if (Model.MoodDistribution.Any())
                 {
+                    <div style="height: 200px; position: relative;" class="mb-3">
+                        <canvas id="moodDistributionChart" aria-label="Journal mood distribution chart"></canvas>
+                    </div>
                     @foreach (var mood in Model.MoodDistribution.OrderByDescending(m => m.Key))
                     {
                         var percentage = Model.TotalEntries > 0 ? (double)mood.Value / Model.TotalEntries * 100 : 0;
@@ -199,7 +194,7 @@
                     <div class="tag-cloud">
                         @foreach (var tag in Model.PopularTags)
                         {
-                            <a asp-action="Index" asp-route-tag="@tag" class="tag-item">
+                            <a asp-action="Index" asp-route-tag="@tag" class="pill pill-neutral text-decoration-none">
                                 #@tag
                             </a>
                         }
@@ -227,20 +222,18 @@
 
 <style>
     .stats-card {
-        background: white;
-        border-radius: 12px;
-        padding: 1.5rem;
-        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-        border: none;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-card);
+        padding: 1.25rem;
         display: flex;
         align-items: center;
-        transition: all 0.2s ease;
+        transition: border-color var(--transition-fast);
         height: 100%;
     }
 
         .stats-card:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            border-color: var(--border-strong);
         }
 
     .stats-icon {
@@ -291,41 +284,57 @@
         flex-wrap: wrap;
         gap: 0.5rem;
     }
-
-    .tag-item {
-        display: inline-block;
-        padding: 0.5rem 1rem;
-        background-color: var(--bg-secondary);
-        color: var(--text-primary);
-        text-decoration: none;
-        border-radius: 1rem;
-        font-size: 0.875rem;
-        font-weight: 500;
-        border: 1px solid var(--border-color);
-        transition: all 0.2s ease;
-    }
-
-        .tag-item:hover {
-            background-color: var(--primary-color);
-            color: white;
-            transform: translateY(-1px);
-            box-shadow: 0 2px 8px rgba(59, 130, 246, 0.3);
-        }
-
-@*    @media (max-width: 768px) {
-        .stats-card
-
-    {
-        margin-bottom: 1rem;
-    }
-
-    .stats-content h3 {
-        font-size: 1.5rem;
-    }
-
-    .tag-cloud {
-        justify-content: center;
-    }
-
-    } *@
 </style>
+
+@section Scripts {
+    <script>
+        (function () {
+            const canvas = document.getElementById('moodDistributionChart');
+            if (!canvas || typeof Chart === 'undefined') return;
+            const moodRows = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(
+                Model.MoodDistribution.OrderByDescending(m => m.Key).Select(m => new {
+                    label = m.Key.ToString(),
+                    count = m.Value,
+                    color = m.Key switch {
+                        HabitGoalTrackerApp.Models.JournalMood.VeryHappy => "#10B981",
+                        HabitGoalTrackerApp.Models.JournalMood.Happy => "#22D3EE",
+                        HabitGoalTrackerApp.Models.JournalMood.Neutral => "#71717A",
+                        HabitGoalTrackerApp.Models.JournalMood.Sad => "#F59E0B",
+                        HabitGoalTrackerApp.Models.JournalMood.VerySad => "#EF4444",
+                        _ => "#71717A"
+                    }
+                }).ToList()
+            ));
+            let chart = null;
+            function draw() {
+                const c = window.StreaklyUI.getChartColors();
+                chart?.destroy();
+                chart = new Chart(canvas, {
+                    type: 'doughnut',
+                    data: {
+                        labels: moodRows.map(r => r.label),
+                        datasets: [{
+                            data: moodRows.map(r => r.count),
+                            backgroundColor: moodRows.map(r => r.color),
+                            borderWidth: 2,
+                            borderColor: c.surface
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        cutout: '64%',
+                        plugins: {
+                            legend: {
+                                position: 'right',
+                                labels: { color: c.text, boxWidth: 10, font: { family: 'DM Sans', size: 12 } }
+                            }
+                        }
+                    }
+                });
+            }
+            draw();
+            window.addEventListener('streakly:themechange', draw);
+        })();
+    </script>
+}

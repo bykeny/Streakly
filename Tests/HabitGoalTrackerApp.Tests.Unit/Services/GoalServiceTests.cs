@@ -1,6 +1,5 @@
 using FluentAssertions;
 using HabitGoalTrackerApp.Data;
-using HabitGoalTrackerApp.Models;
 using HabitGoalTrackerApp.Models.ViewModels;
 using HabitGoalTrackerApp.Services.Implementation;
 using HabitGoalTrackerApp.Tests.Unit.Helpers;
@@ -17,8 +16,7 @@ public class GoalServiceTests : IDisposable
     {
         _context = DbContextHelper.CreateInMemoryContext();
         _goalService = new GoalService(_context);
-        
-        // Seed test user
+
         var user = TestDataBuilder.CreateUser(_userId);
         _context.Users.Add(user);
         _context.SaveChanges();
@@ -27,7 +25,6 @@ public class GoalServiceTests : IDisposable
     [Fact]
     public async Task CreateGoalAsync_ShouldCreateGoal()
     {
-        // Arrange
         var viewModel = new CreateGoalViewModel
         {
             Title = "Read 10 Books",
@@ -37,10 +34,8 @@ public class GoalServiceTests : IDisposable
             Category = GoalCategory.Personal
         };
 
-        // Act
         var result = await _goalService.CreateGoalAsync(viewModel, _userId);
 
-        // Assert
         result.Should().NotBeNull();
         result.Id.Should().BeGreaterThan(0);
         result.Title.Should().Be("Read 10 Books");
@@ -49,9 +44,60 @@ public class GoalServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task UpdateGoalAsync_ShouldReconcileCompletedAtWhenTargetChanges()
+    {
+        var goal = await _goalService.CreateGoalAsync(new CreateGoalViewModel
+        {
+            Title = "Save Money",
+            TargetValue = 1000,
+            CurrentValue = 500
+        }, _userId);
+
+        goal.CompletedAt.Should().BeNull();
+
+        // Lower target below current value -> should mark completed
+        await _goalService.UpdateGoalAsync(goal.Id, new EditGoalViewModel
+        {
+            Id = goal.Id,
+            Title = "Save Money",
+            TargetValue = 400
+        }, _userId);
+
+        var completedGoal = await _goalService.GetGoalByIdAsync(goal.Id, _userId);
+        completedGoal!.CompletedAt.Should().NotBeNull();
+
+        // Raise target above current value -> should clear CompletedAt
+        await _goalService.UpdateGoalAsync(goal.Id, new EditGoalViewModel
+        {
+            Id = goal.Id,
+            Title = "Save Money",
+            TargetValue = 2000
+        }, _userId);
+
+        var reopenedGoal = await _goalService.GetGoalByIdAsync(goal.Id, _userId);
+        reopenedGoal!.CompletedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetGoalStatisticsAsync_OverdueGoal_ShouldNotProjectBelowCurrentValue()
+    {
+        var goal = await _goalService.CreateGoalAsync(new CreateGoalViewModel
+        {
+            Title = "Overdue Goal",
+            TargetValue = 100,
+            CurrentValue = 0,
+            TargetDate = DateTime.UtcNow.AddDays(-10)
+        }, _userId);
+
+        await _goalService.AddProgressAsync(goal.Id, new AddProgressViewModel { Value = 30 }, _userId);
+
+        var stats = await _goalService.GetGoalStatisticsAsync(goal.Id, _userId);
+        stats.ProjectedCompletionValue.Should().BeGreaterOrEqualTo(30);
+    }
+
+    [Fact]
     public async Task DeleteGoalAsync_ShouldRemoveGoal()
     {
-        // Arrange
         var viewModel = new CreateGoalViewModel
         {
             Title = "Test Goal",
@@ -61,10 +107,8 @@ public class GoalServiceTests : IDisposable
         };
         var goal = await _goalService.CreateGoalAsync(viewModel, _userId);
 
-        // Act
         var result = await _goalService.DeleteGoalAsync(goal.Id, _userId);
 
-        // Assert
         result.Should().BeTrue();
     }
 

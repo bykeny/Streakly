@@ -9,35 +9,41 @@ namespace HabitGoalTrackerApp.Services.Implementation
 {
     public class CalendarService : ICalendarService
     {
+        private const int MaxHeatmapDays = 366;
         private readonly ApplicationDbContext _context;
+        private readonly TimeProvider _timeProvider;
 
-        public CalendarService(ApplicationDbContext context)
+        public CalendarService(ApplicationDbContext context, TimeProvider timeProvider)
         {
             _context = context;
+            _timeProvider = timeProvider;
         }
 
         public async Task<CalendarViewModel> GetCalendarDataAsync(string userId, int year, int month)
         {
-            var firstDayOfMonth = new DateTime(year, month, 1);
+            var today = StreakCalculator.GetUserLocalToday(_timeProvider);
+            if (year is < 1970 or > 2100) year = today.Year;
+            if (month is < 1 or > 12) month = today.Month;
+
+            var firstDayOfMonth = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc);
             var lastDayOfMonth = firstDayOfMonth.AddMonths(1).AddDays(-1);
 
             var firstDayOfCalendar = firstDayOfMonth.AddDays(-(int)firstDayOfMonth.DayOfWeek);
             var lastDayOfCalendar = firstDayOfCalendar.AddDays(41); // 6 weeks
+            var lastDayOfCalendarExclusive = lastDayOfCalendar.AddDays(1);
 
             var habits = await _context.Habits
                 .Where(h => h.UserId == userId)
-                .Include(h => h.Completions.Where(c => c.CompletedDate >= firstDayOfCalendar && c.CompletedDate <= lastDayOfCalendar))
+                .Include(h => h.Completions.Where(c => c.CompletedDate >= firstDayOfCalendar && c.CompletedDate < lastDayOfCalendarExclusive))
                 .ToListAsync();
 
-            // Get goal progress for the period
             var goalProgress = await _context.GoalProgresses
                 .Include(gp => gp.Goal)
                 .Where(gp => gp.Goal.UserId == userId &&
-                            gp.CreatedAt >= firstDayOfCalendar &&
-                            gp.CreatedAt <= lastDayOfCalendar)
+                             gp.CreatedAt >= firstDayOfCalendar &&
+                             gp.CreatedAt < lastDayOfCalendarExclusive)
                 .ToListAsync();
 
-            // Build calendar weeks
             var weeks = new List<CalendarWeek>();
             var currentDate = firstDayOfCalendar;
 
@@ -47,7 +53,7 @@ namespace HabitGoalTrackerApp.Services.Implementation
 
                 for (int day = 0; day < 7; day++)
                 {
-                    var calendarDay = BuildCalendarDay(currentDate, firstDayOfMonth, lastDayOfMonth, habits, goalProgress);
+                    var calendarDay = BuildCalendarDay(currentDate, firstDayOfMonth, lastDayOfMonth, today, habits, goalProgress);
                     calendarWeek.Days.Add(calendarDay);
                     currentDate = currentDate.AddDays(1);
                 }
@@ -55,7 +61,6 @@ namespace HabitGoalTrackerApp.Services.Implementation
                 weeks.Add(calendarWeek);
             }
 
-            // Build habit calendar data
             var habitCalendarData = habits.Select(h => new HabitCalendarData
             {
                 Id = h.Id,
@@ -63,11 +68,12 @@ namespace HabitGoalTrackerApp.Services.Implementation
                 Color = h.Color ?? "#3b82f6",
                 IconName = h.IconName,
                 IsActive = h.IsActive,
-                CompletionData = h.Completions.ToDictionary(c => c.CompletedDate.Date, c => true),
+                CompletionData = h.Completions
+                    .GroupBy(c => c.CompletedDate.Date)
+                    .ToDictionary(g => g.Key, _ => true),
                 ScheduleData = BuildScheduleData(h, firstDayOfCalendar, lastDayOfCalendar)
             }).ToList();
 
-            // Get stats
             var stats = await GetCalendarStatsAsync(userId, year, month);
 
             return new CalendarViewModel
@@ -85,29 +91,38 @@ namespace HabitGoalTrackerApp.Services.Implementation
 
         public async Task<CalendarStatsViewModel> GetCalendarStatsAsync(string userId, int year, int month)
         {
-            var firstDayOfMonth = new DateTime(year, month, 1);
+            var today = StreakCalculator.GetUserLocalToday(_timeProvider);
+            if (year is < 1970 or > 2100) year = today.Year;
+            if (month is < 1 or > 12) month = today.Month;
+
+            var firstDayOfMonth = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc);
             var lastDayOfMonth = firstDayOfMonth.AddMonths(1).AddDays(-1);
+            var lastDayOfMonthExclusive = lastDayOfMonth.AddDays(1);
+
+            // Load completions back at least 90 days before today so cross-month streaks stay accurate
+            var streakLookbackStart = today.AddDays(-90);
+            var completionStart = firstDayOfMonth < streakLookbackStart ? firstDayOfMonth : streakLookbackStart;
+            var completionEndExclusive = lastDayOfMonthExclusive > today.AddDays(1) ? lastDayOfMonthExclusive : today.AddDays(1);
 
             var habits = await _context.Habits
                 .Where(h => h.UserId == userId && h.IsActive)
-                .Include(h => h.Completions.Where(c => c.CompletedDate >= firstDayOfMonth && c.CompletedDate <= lastDayOfMonth))
+                .Include(h => h.Completions.Where(c => c.CompletedDate >= completionStart && c.CompletedDate < completionEndExclusive))
                 .ToListAsync();
 
             var goalProgress = await _context.GoalProgresses
                 .Include(gp => gp.Goal)
                 .Where(gp => gp.Goal.UserId == userId &&
-                            gp.CreatedAt >= firstDayOfMonth &&
-                            gp.CreatedAt <= lastDayOfMonth)
+                             gp.CreatedAt >= firstDayOfMonth &&
+                             gp.CreatedAt < lastDayOfMonthExclusive)
                 .ToListAsync();
 
-            // Calculate daily completion rates
             var dailyRates = new List<DailyCompletionRate>();
             var currentDate = firstDayOfMonth;
 
             while (currentDate <= lastDayOfMonth)
             {
                 var scheduledHabits = habits.Where(h => h.IsScheduledForDate(currentDate)).ToList();
-                var completedHabits = scheduledHabits.Where(h => h.Completions.Any(c => c.CompletedDate.Date == currentDate)).Count();
+                var completedHabits = scheduledHabits.Count(h => h.Completions.Any(c => c.CompletedDate.Date == currentDate.Date));
                 var rate = scheduledHabits.Count > 0 ? (decimal)completedHabits / scheduledHabits.Count * 100 : 0;
 
                 dailyRates.Add(new DailyCompletionRate
@@ -119,15 +134,14 @@ namespace HabitGoalTrackerApp.Services.Implementation
                 currentDate = currentDate.AddDays(1);
             }
 
-            // Calculate streaks
-            var currentStreak = CalculateCurrentStreak(habits);
-            var longestStreak = CalculateLongestStreak(habits, firstDayOfMonth, lastDayOfMonth);
+            var currentStreak = StreakCalculator.CalculateOverallCurrentStreak(habits, today);
+            var longestStreak = StreakCalculator.CalculateOverallLongestStreak(habits, firstDayOfMonth, lastDayOfMonth);
 
             return new CalendarStatsViewModel
             {
                 TotalActiveHabits = habits.Count,
-                AverageCompletionRate = (int)Math.Round(dailyRates.Average(d => d.Rate)),
-                BestDay = dailyRates.Any() ? (int)dailyRates.Max(d => d.Rate) : 0,
+                AverageCompletionRate = dailyRates.Count > 0 ? (int)Math.Round(dailyRates.Average(d => d.Rate)) : 0,
+                BestDay = dailyRates.Count > 0 ? (int)dailyRates.Max(d => d.Rate) : 0,
                 CurrentStreak = currentStreak,
                 LongestStreak = longestStreak,
                 DailyRates = dailyRates,
@@ -138,18 +152,33 @@ namespace HabitGoalTrackerApp.Services.Implementation
 
         public async Task<List<CalendarHeatmapData>> GetHeatmapDataAsync(string userId, DateTime startDate, DateTime endDate)
         {
+            var start = StreakCalculator.NormalizeUtcDate(startDate);
+            var end = StreakCalculator.NormalizeUtcDate(endDate);
+
+            if (end < start)
+            {
+                (start, end) = (end, start);
+            }
+
+            if ((end - start).TotalDays > MaxHeatmapDays)
+            {
+                start = end.AddDays(-MaxHeatmapDays);
+            }
+
+            var endExclusive = end.AddDays(1);
+
             var habits = await _context.Habits
                 .Where(h => h.UserId == userId && h.IsActive)
-                .Include(h => h.Completions.Where(c => c.CompletedDate >= startDate && c.CompletedDate <= endDate))
+                .Include(h => h.Completions.Where(c => c.CompletedDate >= start && c.CompletedDate < endExclusive))
                 .ToListAsync();
 
             var heatmapData = new List<CalendarHeatmapData>();
-            var currentDate = startDate.Date;
+            var currentDate = start;
 
-            while (currentDate <= endDate.Date)
+            while (currentDate <= end)
             {
                 var scheduledHabits = habits.Where(h => h.IsScheduledForDate(currentDate)).ToList();
-                var completedHabits = scheduledHabits.Where(h => h.Completions.Any(c => c.CompletedDate.Date == currentDate)).Count();
+                var completedHabits = scheduledHabits.Count(h => h.Completions.Any(c => c.CompletedDate.Date == currentDate.Date));
                 var totalHabits = scheduledHabits.Count;
 
                 var completionRate = totalHabits > 0 ? (decimal)completedHabits / totalHabits * 100 : 0;
@@ -170,8 +199,13 @@ namespace HabitGoalTrackerApp.Services.Implementation
             return heatmapData;
         }
 
-        private CalendarDay BuildCalendarDay(DateTime date, DateTime firstDayOfMonth, DateTime lastDayOfMonth,
-            List<Habit> habits, List<GoalProgress> goalProgress)
+        private static CalendarDay BuildCalendarDay(
+            DateTime date,
+            DateTime firstDayOfMonth,
+            DateTime lastDayOfMonth,
+            DateTime today,
+            List<Habit> habits,
+            List<GoalProgress> goalProgress)
         {
             var isCurrentMonth = date >= firstDayOfMonth && date <= lastDayOfMonth;
             var scheduledHabits = habits.Where(h => h.IsActive && h.IsScheduledForDate(date)).ToList();
@@ -205,7 +239,7 @@ namespace HabitGoalTrackerApp.Services.Implementation
             {
                 Date = date,
                 IsCurrentMonth = isCurrentMonth,
-                IsToday = date.Date == DateTime.Today,
+                IsToday = date.Date == today.Date,
                 HasHabits = scheduledHabits.Any(),
                 CompletedHabits = completedHabits.Count,
                 TotalScheduledHabits = scheduledHabits.Count,
@@ -215,7 +249,7 @@ namespace HabitGoalTrackerApp.Services.Implementation
             };
         }
 
-        private Dictionary<DateTime, bool> BuildScheduleData(Habit habit, DateTime startDate, DateTime endDate)
+        private static Dictionary<DateTime, bool> BuildScheduleData(Habit habit, DateTime startDate, DateTime endDate)
         {
             var scheduleData = new Dictionary<DateTime, bool>();
             var currentDate = startDate.Date;
@@ -229,7 +263,7 @@ namespace HabitGoalTrackerApp.Services.Implementation
             return scheduleData;
         }
 
-        private int CalculateHeatmapLevel(decimal completionRate)
+        private static int CalculateHeatmapLevel(decimal completionRate)
         {
             return completionRate switch
             {
@@ -240,72 +274,6 @@ namespace HabitGoalTrackerApp.Services.Implementation
                 > 75 => 4,
                 _ => 0
             };
-        }
-
-        private int CalculateCurrentStreak(List<Habit> habits)
-        {
-            if (!habits.Any()) return 0;
-
-            var currentDate = DateTime.Today;
-            var streak = 0;
-
-            while (true)
-            {
-                var scheduledHabits = habits.Where(h => h.IsScheduledForDate(currentDate)).ToList();
-                if (!scheduledHabits.Any())
-                {
-                    currentDate = currentDate.AddDays(-1);
-                    continue;
-                }
-
-                var completedHabits = scheduledHabits.Where(h => h.Completions.Any(c => c.CompletedDate.Date == currentDate)).Count();
-                var completionRate = (decimal)completedHabits / scheduledHabits.Count;
-
-                if (completionRate >= 0.8m) // 80% completion rate required for streak
-                {
-                    streak++;
-                    currentDate = currentDate.AddDays(-1);
-                }
-                else
-                {
-                    break;
-                }
-            }
-
-            return streak;
-        }
-
-        private int CalculateLongestStreak(List<Habit> habits, DateTime startDate, DateTime endDate)
-        {
-            if (!habits.Any()) return 0;
-
-            var longestStreak = 0;
-            var currentStreak = 0;
-            var currentDate = startDate;
-
-            while (currentDate <= endDate)
-            {
-                var scheduledHabits = habits.Where(h => h.IsScheduledForDate(currentDate)).ToList();
-                if (scheduledHabits.Any())
-                {
-                    var completedHabits = scheduledHabits.Where(h => h.Completions.Any(c => c.CompletedDate.Date == currentDate)).Count();
-                    var completionRate = (decimal)completedHabits / scheduledHabits.Count;
-
-                    if (completionRate >= 0.8m)
-                    {
-                        currentStreak++;
-                        longestStreak = Math.Max(longestStreak, currentStreak);
-                    }
-                    else
-                    {
-                        currentStreak = 0;
-                    }
-                }
-
-                currentDate = currentDate.AddDays(1);
-            }
-
-            return longestStreak;
         }
     }
 }
