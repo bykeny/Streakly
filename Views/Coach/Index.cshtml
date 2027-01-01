@@ -1,0 +1,319 @@
+@using System.Text.Json
+@using HabitGoalTrackerApp.Models
+@using HabitGoalTrackerApp.Services.AI
+
+@{
+    ViewData["Title"] = "AI Habit Coach";
+    var conversations = ViewBag.Conversations as List<CoachConversation> ?? new();
+    var active = ViewBag.ActiveConversation as CoachConversation;
+    var aiStatus = ViewBag.AiStatus as AiStatusInfo;
+    var jsonOpts = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+}
+
+<div class="row g-3 coach-shell">
+    <!-- Sidebar -->
+    <div class="col-lg-3">
+        <div class="card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center py-3">
+                <span class="fw-semibold"><i class="fa-solid fa-comments me-2"></i>Chats</span>
+                <a asp-controller="Coach" asp-action="Index" class="btn btn-sm btn-light">
+                    <i class="fa-solid fa-plus me-1"></i>New
+                </a>
+            </div>
+            <div class="card-body p-2 d-flex flex-column">
+                <div class="mb-2 px-2">
+                    @if (aiStatus?.IsChatConfigured == true)
+                    {
+                        <span class="badge bg-success-subtle text-success border border-success-subtle w-100 text-start py-2">
+                            <i class="fa-solid fa-circle-check me-1"></i>@aiStatus.ProviderName · @aiStatus.ChatModel
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle w-100 text-start py-2">
+                            <i class="fa-solid fa-circle-info me-1"></i>Offline ML.NET Fallback Mode
+                        </span>
+                    }
+                </div>
+
+                <div class="list-group list-group-flush flex-grow-1 overflow-auto" style="max-height: 520px;">
+                    @if (!conversations.Any())
+                    {
+                        <div class="text-muted small text-center py-4">No conversations yet. Ask your coach anything!</div>
+                    }
+                    @foreach (var conv in conversations)
+                    {
+                        var isSelected = active?.Id == conv.Id;
+                        <div class="list-group-item d-flex align-items-center justify-content-between px-2 py-2 @(isSelected ? "active" : "")">
+                            <a asp-controller="Coach" asp-action="Index" asp-route-id="@conv.Id"
+                               class="text-decoration-none text-truncate flex-grow-1 small @(isSelected ? "text-white fw-semibold" : "text-body")">
+                                @conv.Title
+                            </a>
+                            <form asp-controller="Coach" asp-action="Delete" asp-route-id="@conv.Id" method="post" class="ms-1">
+                                @Html.AntiForgeryToken()
+                                <button type="submit" class="btn btn-sm p-0 border-0 bg-transparent @(isSelected ? "text-white-50" : "text-muted")" title="Delete conversation">
+                                    <i class="fa-solid fa-trash-can fa-xs"></i>
+                                </button>
+                            </form>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Chat Area -->
+    <div class="col-lg-9">
+        <div class="card d-flex flex-column" style="min-height: 640px;">
+            <div class="card-header d-flex justify-content-between align-items-center py-3">
+                <div>
+                    <h5 class="mb-0"><i class="fa-solid fa-wand-magic-sparkles me-2"></i>Streakly AI Coach</h5>
+                    <small class="opacity-75">Grounded in your habits, ML.NET skip-risk scores, goal forecasts &amp; pgvector journal search</small>
+                </div>
+            </div>
+
+            <div class="card-body flex-grow-1 overflow-auto" id="chatMessages" style="max-height: 490px;">
+                @if (active == null || !active.Messages.Any())
+                {
+                    <div class="text-center py-5" id="emptyState">
+                        <div class="mb-3 text-primary"><i class="fa-solid fa-wand-magic-sparkles fa-3x"></i></div>
+                        <h4>How can I help you build momentum today?</h4>
+                        <p class="text-muted small mb-4">I can inspect your live ML.NET risk scores, search your journal semantically, forecast goals, and propose check-ins (always asking before changing data).</p>
+                        <div class="d-flex flex-wrap justify-content-center gap-2">
+                            <button type="button" class="btn btn-outline-primary btn-sm starter-prompt">Which habit am I most likely to skip today and why?</button>
+                            <button type="button" class="btn btn-outline-primary btn-sm starter-prompt">When did I feel burned out in my journal?</button>
+                            <button type="button" class="btn btn-outline-primary btn-sm starter-prompt">Am I on track for my active goals?</button>
+                            <button type="button" class="btn btn-outline-primary btn-sm starter-prompt">Suggest a new 10-minute evening routine habit</button>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    @foreach (var msg in active.Messages)
+                    {
+                        var isUser = msg.Role == "user";
+                        var tools = !string.IsNullOrEmpty(msg.ToolCallsJson)
+                            ? JsonSerializer.Deserialize<List<CoachToolCallRecord>>(msg.ToolCallsJson, jsonOpts) ?? new()
+                            : new List<CoachToolCallRecord>();
+                        var actions = !string.IsNullOrEmpty(msg.ProposedActionsJson)
+                            ? JsonSerializer.Deserialize<List<CoachProposedAction>>(msg.ProposedActionsJson, jsonOpts) ?? new()
+                            : new List<CoachProposedAction>();
+
+                        <div class="d-flex mb-3 @(isUser ? "justify-content-end" : "justify-content-start")">
+                            <div class="p-3 rounded-3 @(isUser ? "bg-primary text-white" : "border bg-body-tertiary")" style="max-width: 82%;">
+                                @if (tools.Any())
+                                {
+                                    <div class="d-flex flex-wrap gap-1 mb-2">
+                                        @foreach (var t in tools)
+                                        {
+                                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle small">
+                                                <i class="fa-solid fa-bolt me-1"></i>@t.DisplayLabel (@t.Summary)
+                                            </span>
+                                        }
+                                    </div>
+                                }
+                                <div class="coach-msg-body">@msg.Content</div>
+                                @foreach (var act in actions)
+                                {
+                                    <div class="mt-2 p-2 rounded border bg-white text-dark">
+                                        <div class="fw-semibold small">@act.Title</div>
+                                        <div class="small text-muted mb-2">@act.Description</div>
+                                        <button type="button" class="btn btn-sm btn-success confirm-action-btn"
+                                                data-action='@JsonSerializer.Serialize(act, jsonOpts)'>
+                                            <i class="fa-solid fa-check me-1"></i>Confirm &amp; Apply
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+                }
+            </div>
+
+            <div class="card-footer bg-transparent p-3 border-top">
+                <form id="coachForm" class="d-flex gap-2">
+                    <input type="text" id="coachInput" class="form-control" placeholder="Ask about your streaks, skip risks, journal patterns, or goals..." autocomplete="off" required />
+                    <button type="submit" id="coachSendBtn" class="btn btn-primary px-4">
+                        <i class="fa-solid fa-paper-plane"></i>
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        (function() {
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
+            let conversationId = @(active?.Id.ToString() ?? "null");
+
+            const chatMessages = document.getElementById('chatMessages');
+            const form = document.getElementById('coachForm');
+            const input = document.getElementById('coachInput');
+            const sendBtn = document.getElementById('coachSendBtn');
+
+            function escapeHtml(text) {
+                const div = document.createElement('div');
+                div.textContent = text == null ? '' : String(text);
+                return div.innerHTML;
+            }
+
+            function formatCoachText(text) {
+                let html = escapeHtml(text);
+                // Convert [Journal #123] into clickable journal citation links
+                html = html.replace(/\[Journal #(\d+)\]/g, '<a href="/journal/details/$1" class="badge bg-light text-primary border text-decoration-none">Journal #$1</a>');
+                // Light bold support
+                html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+                html = html.replace(/\n/g, '<br/>');
+                return html;
+            }
+
+            function scrollToBottom() {
+                chatMessages.scrollTop = chatMessages.scrollHeight;
+            }
+
+            // Format pre-rendered assistant messages
+            document.querySelectorAll('.coach-msg-body').forEach(el => {
+                el.innerHTML = formatCoachText(el.textContent || '');
+            });
+            scrollToBottom();
+
+            document.querySelectorAll('.starter-prompt').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    input.value = btn.textContent.trim();
+                    form.requestSubmit();
+                });
+            });
+
+            document.addEventListener('click', async (e) => {
+                const btn = e.target.closest('.confirm-action-btn');
+                if (!btn) return;
+                btn.disabled = true;
+                const action = JSON.parse(btn.dataset.action);
+                try {
+                    const res = await fetch('/coach/confirm-action', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'RequestVerificationToken': csrfToken
+                        },
+                        body: JSON.stringify(action)
+                    });
+                    const data = await res.json();
+                    if (data.success) {
+                        btn.className = 'btn btn-sm btn-outline-success';
+                        btn.innerHTML = '<i class="fa-solid fa-check-double me-1"></i>Applied';
+                        toastr.success(data.message);
+                    } else {
+                        btn.disabled = false;
+                        toastr.error(data.message || 'Could not apply action.');
+                    }
+                } catch {
+                    btn.disabled = false;
+                    toastr.error('Network error while applying action.');
+                }
+            });
+
+            form.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const message = input.value.trim();
+                if (!message) return;
+
+                document.getElementById('emptyState')?.remove();
+                input.value = '';
+                sendBtn.disabled = true;
+
+                // User bubble
+                const userWrap = document.createElement('div');
+                userWrap.className = 'd-flex mb-3 justify-content-end';
+                userWrap.innerHTML = `<div class="p-3 rounded-3 bg-primary text-white" style="max-width:82%;">${escapeHtml(message)}</div>`;
+                chatMessages.appendChild(userWrap);
+
+                // Assistant streaming bubble
+                const botWrap = document.createElement('div');
+                botWrap.className = 'd-flex mb-3 justify-content-start';
+                botWrap.innerHTML = `
+                    <div class="p-3 rounded-3 border bg-body-tertiary" style="max-width:82%;">
+                        <div class="d-flex flex-wrap gap-1 mb-2 tool-pills"></div>
+                        <div class="coach-msg-body"><span class="spinner-border spinner-border-sm text-primary"></span> Thinking...</div>
+                        <div class="action-cards"></div>
+                    </div>`;
+                chatMessages.appendChild(botWrap);
+                scrollToBottom();
+
+                const pillsEl = botWrap.querySelector('.tool-pills');
+                const bodyEl = botWrap.querySelector('.coach-msg-body');
+                const actionsEl = botWrap.querySelector('.action-cards');
+                let rawText = '';
+
+                try {
+                    const response = await fetch('/coach/stream', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'RequestVerificationToken': csrfToken
+                        },
+                        body: JSON.stringify({ conversationId, message })
+                    });
+
+                    const reader = response.body.getReader();
+                    const decoder = new TextDecoder();
+                    let buffer = '';
+
+                    while (true) {
+                        const { value, done } = await reader.read();
+                        if (done) break;
+
+                        buffer += decoder.decode(value, { stream: true });
+                        const frames = buffer.split('\n\n');
+                        buffer = frames.pop() || '';
+
+                        for (const frame of frames) {
+                            let evType = 'message';
+                            let dataLine = '';
+                            for (const line of frame.split('\n')) {
+                                if (line.startsWith('event: ')) evType = line.slice(7).trim();
+                                if (line.startsWith('data: ')) dataLine += line.slice(6);
+                            }
+                            if (!dataLine) continue;
+                            const payload = JSON.parse(dataLine);
+
+                            if (evType === 'meta' && payload.conversationId) {
+                                conversationId = payload.conversationId;
+                                window.history.replaceState({}, '', `/coach?id=${conversationId}`);
+                            } else if (evType === 'tool') {
+                                const badge = document.createElement('span');
+                                badge.className = 'badge bg-info-subtle text-info-emphasis border border-info-subtle small';
+                                badge.innerHTML = `<i class="fa-solid fa-bolt me-1"></i>${escapeHtml(payload.displayLabel)} (${escapeHtml(payload.summary)})`;
+                                pillsEl.appendChild(badge);
+                            } else if (evType === 'token') {
+                                rawText += payload.text || '';
+                                bodyEl.innerHTML = formatCoachText(rawText);
+                            } else if (evType === 'action') {
+                                const card = document.createElement('div');
+                                card.className = 'mt-2 p-2 rounded border bg-white text-dark';
+                                card.innerHTML = `
+                                    <div class="fw-semibold small">${escapeHtml(payload.title)}</div>
+                                    <div class="small text-muted mb-2">${escapeHtml(payload.description)}</div>
+                                    <button type="button" class="btn btn-sm btn-success confirm-action-btn">
+                                        <i class="fa-solid fa-check me-1"></i>Confirm &amp; Apply
+                                    </button>`;
+                                card.querySelector('button').dataset.action = JSON.stringify(payload);
+                                actionsEl.appendChild(card);
+                            } else if (evType === 'error') {
+                                bodyEl.innerHTML = `<span class="text-danger">${escapeHtml(payload.message)}</span>`;
+                            }
+                            scrollToBottom();
+                        }
+                    }
+                } catch {
+                    bodyEl.innerHTML = '<span class="text-danger">Connection interrupted. Please try again.</span>';
+                } finally {
+                    sendBtn.disabled = false;
+                    input.focus();
+                }
+            });
+        })();
+    </script>
+}

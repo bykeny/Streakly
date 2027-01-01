@@ -1,5 +1,6 @@
 using HabitGoalTrackerApp.Data;
 using HabitGoalTrackerApp.Models;
+using HabitGoalTrackerApp.Services.AI;
 using HabitGoalTrackerApp.Services.Implementation;
 using HabitGoalTrackerApp.Services.Interfaces;
 using HabitGoalTrackerApp.Services.ML;
@@ -8,6 +9,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Pgvector.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -24,7 +26,7 @@ if (!string.IsNullOrWhiteSpace(databaseUrl))
     var normalized = PostgresConnectionStringHelper.Normalize(databaseUrl);
     Console.WriteLine("Using PostgreSQL database (DATABASE_URL provided)");
     builder.Services.AddDbContext<ApplicationDbContext>(options =>
-        options.UseNpgsql(normalized));
+        options.UseNpgsql(normalized, o => o.UseVector()));
     healthChecksBuilder.AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
 }
 else if (builder.Environment.IsProduction())
@@ -41,13 +43,15 @@ else
     var normalized = PostgresConnectionStringHelper.Normalize(connectionString);
     Console.WriteLine("Using PostgreSQL database (from appsettings.json)");
     builder.Services.AddDbContext<ApplicationDbContext>(options =>
-        options.UseNpgsql(normalized));
+        options.UseNpgsql(normalized, o => o.UseVector()));
     healthChecksBuilder.AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
 }
 
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddMemoryCache();
+builder.Services.AddDistributedMemoryCache();
+builder.Services.AddStreaklyAi(builder.Configuration);
 
 // Configure Identity with custom options (no default UI)
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>

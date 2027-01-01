@@ -23,6 +23,10 @@ namespace HabitGoalTrackerApp.Models
 
         public bool IsFavorite { get; set; } = false;
 
+        // Semantic search vector embedding (pgvector vector(768) in PostgreSQL; float[] via converter in InMemory)
+        public Pgvector.Vector? Embedding { get; set; }
+        public DateTime? EmbeddedAt { get; set; }
+
         // Foreign key
         public string UserId { get; set; } = string.Empty;
         public virtual ApplicationUser User { get; set; } = null!;

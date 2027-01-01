@@ -15,6 +15,8 @@ namespace HabitGoalTrackerApp.Models.ViewModels
         public List<string> Tags { get; set; } = new();
         public bool IsFavorite { get; set; }
         public int WordCount { get; set; }
+        public double? SimilarityScore { get; set; }
+        public bool MatchedSemantically { get; set; }
     }
 
     public class JournalEntryDetailsViewModel

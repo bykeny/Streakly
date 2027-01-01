@@ -1,6 +1,7 @@
 ﻿using HabitGoalTrackerApp.Data;
 using HabitGoalTrackerApp.Models;
 using HabitGoalTrackerApp.Models.ViewModels;
+using HabitGoalTrackerApp.Services.AI;
 using HabitGoalTrackerApp.Services.Interfaces;
 using HabitGoalTrackerApp.Services.ML;
 using Microsoft.EntityFrameworkCore;
@@ -13,12 +14,18 @@ namespace HabitGoalTrackerApp.Services.Implementation
         private readonly ApplicationDbContext _context;
         private readonly TimeProvider _timeProvider;
         private readonly IMemoryCache _cache;
+        private readonly IJournalEmbeddingQueue _embeddingQueue;
 
-        public JournalService(ApplicationDbContext context, TimeProvider timeProvider, IMemoryCache cache)
+        public JournalService(
+            ApplicationDbContext context,
+            TimeProvider timeProvider,
+            IMemoryCache cache,
+            IJournalEmbeddingQueue embeddingQueue)
         {
             _context = context;
             _timeProvider = timeProvider;
             _cache = cache;
+            _embeddingQueue = embeddingQueue;
         }
 
         public async Task<IEnumerable<JournalEntryListViewModel>> GetUserJournalEntriesAsync(
@@ -129,6 +136,7 @@ namespace HabitGoalTrackerApp.Services.Implementation
             _context.JournalEntries.Add(entry);
             await _context.SaveChangesAsync();
             _cache.Remove(MlCacheKeys.HabitRisk(userId, StreakCalculator.GetUserLocalToday(_timeProvider)));
+            await _embeddingQueue.EnqueueAsync(entry.Id);
             return entry;
         }
 
@@ -160,6 +168,7 @@ namespace HabitGoalTrackerApp.Services.Implementation
             }
 
             await _context.SaveChangesAsync();
+            await _embeddingQueue.EnqueueAsync(entry.Id);
             return true;
         }
 

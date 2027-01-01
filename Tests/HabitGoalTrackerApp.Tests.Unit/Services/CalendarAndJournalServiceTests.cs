@@ -1,10 +1,17 @@
 using FluentAssertions;
 using HabitGoalTrackerApp.Data;
 using HabitGoalTrackerApp.Models;
+using HabitGoalTrackerApp.Services.AI;
 using HabitGoalTrackerApp.Services.Implementation;
+using HabitGoalTrackerApp.Services.Interfaces;
+using HabitGoalTrackerApp.Services.ML;
 using HabitGoalTrackerApp.Tests.Unit.Helpers;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Moq;
 
 namespace HabitGoalTrackerApp.Tests.Unit.Services;
 
@@ -19,9 +26,23 @@ public class CalendarAndJournalServiceTests : IDisposable
     public CalendarAndJournalServiceTests()
     {
         _context = DbContextHelper.CreateInMemoryContext();
+        var cache = new MemoryCache(new MemoryCacheOptions());
+        var embeddingQueue = Mock.Of<IJournalEmbeddingQueue>();
+        var riskService = new HabitRiskPredictionService(_context, cache, TimeProvider.System, NullLogger<HabitRiskPredictionService>.Instance);
+        var forecastService = new GoalForecastService(TimeProvider.System, NullLogger<GoalForecastService>.Instance);
+        var services = new ServiceCollection().BuildServiceProvider();
+
         _calendarService = new CalendarService(_context, TimeProvider.System);
-        _journalService = new JournalService(_context, TimeProvider.System, new MemoryCache(new MemoryCacheOptions()));
-        _insightsService = new InsightsService(_context, NullLogger<InsightsService>.Instance, TimeProvider.System);
+        _journalService = new JournalService(_context, TimeProvider.System, cache, embeddingQueue);
+        _insightsService = new InsightsService(
+            _context,
+            riskService,
+            forecastService,
+            cache,
+            new AiStatusInfo(false, false, "None", null, null),
+            services,
+            NullLogger<InsightsService>.Instance,
+            TimeProvider.System);
 
         _context.Users.Add(TestDataBuilder.CreateUser(_userId));
         _context.SaveChanges();
@@ -35,7 +56,7 @@ public class CalendarAndJournalServiceTests : IDisposable
 
         var data = await _calendarService.GetHeatmapDataAsync(_userId, start, end);
 
-        data.Count.Should().Be(367); // 366 days diff inclusive
+        data.Count.Should().Be(367);
     }
 
     [Fact]
@@ -62,7 +83,7 @@ public class CalendarAndJournalServiceTests : IDisposable
             Content = "Great progress today",
             Mood = JournalMood.VeryHappy,
             UserId = _userId,
-            CreatedAt = DateTime.UtcNow // later than 00:00:00 today!
+            CreatedAt = DateTime.UtcNow
         });
         await _context.SaveChangesAsync();
 

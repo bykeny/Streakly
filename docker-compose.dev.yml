@@ -1,5 +1,7 @@
-# Development docker-compose with PostgreSQL (pgvector) and Mailpit for email testing
-# Usage: docker compose -f docker-compose.dev.yml up --build
+# Development docker-compose with PostgreSQL (pgvector), Mailpit, and optional Ollama AI profile
+# Usage:
+#   docker compose -f docker-compose.dev.yml up --build
+#   docker compose -f docker-compose.dev.yml --profile ai up --build   (includes local Ollama)
 
 services:
   web:
@@ -13,6 +15,11 @@ services:
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
       - DATABASE_URL=Host=db;Port=5432;Database=streakly;Username=streakly;Password=${POSTGRES_PASSWORD:-streakly_dev_pass}
+      # AI configuration (set AI_PROVIDER=Ollama with --profile ai, or OpenAI/AzureOpenAI)
+      - AI__Provider=${AI_PROVIDER:-None}
+      - AI__Ollama__Endpoint=${AI_OLLAMA_ENDPOINT:-http://ollama:11434}
+      - AI__Ollama__ChatModel=${AI_OLLAMA_CHAT_MODEL:-qwen2.5:7b}
+      - AI__Ollama__EmbeddingModel=${AI_OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}
       # Mailpit SMTP settings (no auth required)
       - EmailSettings__SmtpHost=mailpit
       - EmailSettings__SmtpPort=1025
@@ -57,6 +64,16 @@ services:
       - MP_SMTP_AUTH_ACCEPT_ANY=true
       - MP_SMTP_AUTH_ALLOW_INSECURE=true
 
+  ollama:
+    image: ollama/ollama:latest
+    container_name: habitgoal-ollama
+    profiles: ["ai"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
 volumes:
   postgres_data:
   profile_images:
+  ollama_data:

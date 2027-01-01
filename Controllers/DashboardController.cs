@@ -70,5 +70,15 @@ namespace HabitGoalTrackerApp.Controllers
 
             return View(dashboardData);
         }
+
+        [Route("dashboard/refresh-insights")]
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> RefreshInsights()
+        {
+            var userId = _userManager.GetUserId(User)!;
+            await _insightsService.GetWeeklyInsightsAsync(userId, forceRefresh: true);
+            return RedirectToAction(nameof(Index));
+        }
     }
 }
