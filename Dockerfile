@@ -25,6 +25,14 @@ WORKDIR /app
 
 COPY --from=build /app/publish .
 
+# Install LLVM OpenMP runtime and expose libiomp5.so for ML.NET TimeSeries (MKL)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libomp5 \
+    && OMP_LIB=$(find /usr/lib -name 'libomp.so.5' | head -n 1) \
+    && if [ -n "$OMP_LIB" ] && [ ! -e "$(dirname "$OMP_LIB")/libiomp5.so" ]; then ln -sf "$OMP_LIB" "$(dirname "$OMP_LIB")/libiomp5.so"; fi \
+    && ldconfig \
+    && rm -rf /var/lib/apt/lists/*
+
 # Ensure upload directory exists and is writable by the non-root ASP.NET user
 RUN mkdir -p /app/wwwroot/images/profiles \
     && chown -R $APP_UID:$APP_UID /app/wwwroot/images/profiles

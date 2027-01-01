@@ -32,6 +32,16 @@ jobs:
       - name: Build
         run: dotnet build --configuration Release --no-restore
 
+      - name: Install native OpenMP runtime for ML.NET SSA
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libomp5
+          OMP_LIB=$(find /usr/lib -name 'libomp.so.5' | head -n 1)
+          if [ -n "$OMP_LIB" ] && [ ! -e "$(dirname "$OMP_LIB")/libiomp5.so" ]; then
+            sudo ln -sf "$OMP_LIB" "$(dirname "$OMP_LIB")/libiomp5.so"
+            sudo ldconfig
+          fi
+
       - name: Test
         run: dotnet test --configuration Release --no-build --filter "Category!=LiveAI&Category!=Docker" --verbosity normal
 
