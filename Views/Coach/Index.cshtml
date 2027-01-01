@@ -264,7 +264,9 @@
             document.addEventListener('click', async (e) => {
                 const btn = e.target.closest('.confirm-action-btn');
                 if (!btn) return;
+                const prevHtml = btn.innerHTML;
                 btn.disabled = true;
+                btn.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span><span>Saving</span>';
                 const action = JSON.parse(btn.dataset.action);
                 try {
                     const res = await fetch('/coach/confirm-action', {
@@ -282,10 +284,12 @@
                         window.StreaklyUI.showToast(data.message || 'Saved', 'success');
                     } else {
                         btn.disabled = false;
+                        btn.innerHTML = prevHtml;
                         window.StreaklyUI.showToast(data.message || 'Could not apply change', 'error');
                     }
                 } catch {
                     btn.disabled = false;
+                    btn.innerHTML = prevHtml;
                     window.StreaklyUI.showToast('Connection error while saving change', 'error');
                 }
             });
@@ -297,7 +301,9 @@
 
                 document.getElementById('emptyState')?.remove();
                 input.value = '';
+                const sendPrevHtml = sendBtn.innerHTML;
                 sendBtn.disabled = true;
+                sendBtn.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span>';
 
                 const userWrap = document.createElement('div');
                 userWrap.className = 'd-flex mb-3 justify-content-end';
@@ -307,18 +313,29 @@
                 const botWrap = document.createElement('div');
                 botWrap.className = 'd-flex mb-3 justify-content-start';
                 botWrap.innerHTML = `
-                    <div class="p-3 rounded-3" style="max-width:85%; background: var(--bg-elevated); border: 1px solid var(--border-subtle); color: var(--text-primary);">
+                    <div class="p-3 rounded-3 loading-surface bot-bubble" style="max-width:85%; min-width: 210px; background: var(--bg-elevated); border: 1px solid var(--border-subtle); color: var(--text-primary);">
+                        <div class="loading-bar" aria-hidden="true"></div>
                         <div class="d-flex flex-wrap gap-1 mb-2 tool-pills"></div>
-                        <div class="coach-msg-body"><div class="typing-dots" aria-label="Thinking"><span></span><span></span><span></span></div></div>
+                        <div class="coach-thinking-row d-flex align-items-center gap-2">
+                            <span class="pulse-indicator coach" aria-hidden="true"></span>
+                            <span class="shimmer-text small coach-stage-label">Thinking...</span>
+                        </div>
+                        <div class="coach-msg-body"></div>
                         <div class="action-cards"></div>
                     </div>`;
                 chatMessages.appendChild(botWrap);
                 scrollToBottom();
 
+                const bubbleEl = botWrap.querySelector('.bot-bubble');
+                const barEl = botWrap.querySelector('.loading-bar');
                 const pillsEl = botWrap.querySelector('.tool-pills');
+                const thinkingRow = botWrap.querySelector('.coach-thinking-row');
+                const stageLabel = botWrap.querySelector('.coach-stage-label');
                 const bodyEl = botWrap.querySelector('.coach-msg-body');
                 const actionsEl = botWrap.querySelector('.action-cards');
                 let rawText = '';
+                let hasError = false;
+                let hasAction = false;
 
                 try {
                     const response = await fetch('/coach/stream', {
@@ -366,10 +383,16 @@
                                 badge.style.fontSize = '0.72rem';
                                 badge.textContent = label;
                                 pillsEl.appendChild(badge);
+                                if (stageLabel) {
+                                    stageLabel.textContent = `${label} — drafting reply...`;
+                                }
                             } else if (evType === 'token') {
+                                thinkingRow?.remove();
                                 rawText += payload.text || '';
-                                bodyEl.innerHTML = formatCoachText(rawText);
+                                bodyEl.innerHTML = formatCoachText(rawText) + '<span class="streaming-caret" aria-hidden="true"></span>';
                             } else if (evType === 'action') {
+                                hasAction = true;
+                                thinkingRow?.remove();
                                 const card = document.createElement('div');
                                 card.className = 'hitl-card';
                                 card.innerHTML = `
@@ -381,15 +404,28 @@
                                 card.querySelector('button').dataset.action = JSON.stringify(payload);
                                 actionsEl.appendChild(card);
                             } else if (evType === 'error') {
+                                hasError = true;
+                                thinkingRow?.remove();
                                 bodyEl.innerHTML = `<span class="text-danger">${escapeHtml(payload.message)}</span>`;
                             }
                             scrollToBottom();
                         }
                     }
+
+                    if (!hasError && !hasAction && rawText.trim() === '') {
+                        thinkingRow?.remove();
+                        bodyEl.innerHTML = '<span class="small" style="color: var(--text-secondary);">I couldn\'t generate a reply for that prompt right now. Try asking in a slightly different way.</span>';
+                    } else if (rawText.trim() !== '') {
+                        bodyEl.innerHTML = formatCoachText(rawText);
+                    }
                 } catch {
+                    thinkingRow?.remove();
                     bodyEl.innerHTML = '<span class="text-danger">Connection interrupted. Please try again.</span>';
                 } finally {
+                    barEl?.remove();
+                    bubbleEl?.querySelector('.streaming-caret')?.remove();
                     sendBtn.disabled = false;
+                    sendBtn.innerHTML = sendPrevHtml;
                     input.focus();
                 }
             });

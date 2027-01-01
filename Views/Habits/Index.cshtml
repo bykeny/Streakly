@@ -232,8 +232,10 @@ else
                 const habitId = this.dataset.habitId;
                 const isCompleted = this.dataset.completed === 'true';
 
-                // Disable button during request
+                // Disable button and show spinner during request
+                const prevHtml = this.innerHTML;
                 this.disabled = true;
+                this.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span>';
 
                 const formData = new FormData();
                 formData.append('id', habitId);
@@ -272,11 +274,13 @@ else
                         const message = newCompleted ? 'Habit marked as complete!' : 'Habit marked as incomplete!';
                         showToast(message, 'success');
                     } else {
+                        this.innerHTML = prevHtml;
                         showToast('Failed to update habit. Please try again.', 'error');
                     }
                 })
                 .catch(error => {
                     console.error('Error:', error);
+                    this.innerHTML = prevHtml;
                     showToast('An error occurred. Please try again.', 'error');
                 })
                 .finally(() => {

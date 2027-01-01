@@ -190,16 +190,20 @@
 
 <!-- Row 3: Async Weekly Summary -->
 <div id="weeklyInsightsHost" aria-busy="true">
-    <div class="bento-card">
-        <div class="bento-card-header">
-            <div class="skeleton skeleton-title mb-0" style="width: 140px;"></div>
-            <div class="skeleton" style="width: 82px; height: 28px;"></div>
+    <div class="bento-card loading-surface">
+        <div class="loading-bar" aria-hidden="true"></div>
+        <div class="bento-card-header flex-wrap">
+            <div class="d-flex align-items-center gap-2">
+                <span class="pulse-indicator" aria-hidden="true"></span>
+                <h2 class="bento-card-title">This week</h2>
+            </div>
+            <span class="shimmer-text small" id="insightsLoadingStage">Reviewing this week's check-ins...</span>
         </div>
         <div class="skeleton skeleton-line" style="width: 92%;"></div>
-        <div class="skeleton skeleton-line" style="width: 76%;"></div>
+        <div class="skeleton skeleton-line" style="width: 74%;"></div>
         <div class="row g-3 mt-2">
-            <div class="col-md-6"><div class="skeleton" style="height: 96px;"></div></div>
-            <div class="col-md-6"><div class="skeleton" style="height: 96px;"></div></div>
+            <div class="col-md-6"><div class="skeleton" style="height: 92px;"></div></div>
+            <div class="col-md-6"><div class="skeleton" style="height: 92px;"></div></div>
         </div>
     </div>
 </div>
@@ -273,19 +277,52 @@
             const scheduledTotal = @scheduledToday;
 
             const insightsHost = document.getElementById('weeklyInsightsHost');
+            const loadingStages = [
+                "Reviewing this week's check-ins...",
+                "Checking your goal pace...",
+                "Looking through recent journal notes...",
+                "Writing your weekly summary..."
+            ];
+            let stageTimer = null;
+
+            function startStageCycle() {
+                stopStageCycle();
+                let idx = 0;
+                stageTimer = setInterval(() => {
+                    const el = document.getElementById('insightsLoadingStage');
+                    if (!el) {
+                        stopStageCycle();
+                        return;
+                    }
+                    idx = (idx + 1) % loadingStages.length;
+                    el.textContent = loadingStages[idx];
+                }, 3500);
+            }
+
+            function stopStageCycle() {
+                if (stageTimer) {
+                    clearInterval(stageTimer);
+                    stageTimer = null;
+                }
+            }
+
             async function loadInsights(refresh) {
                 if (!insightsHost) return;
                 insightsHost.setAttribute('aria-busy', 'true');
+                startStageCycle();
                 try {
                     const url = refresh ? '/dashboard/insights-partial?refresh=true' : '/dashboard/insights-partial';
                     const res = await fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
                     if (res.ok) {
+                        stopStageCycle();
                         insightsHost.innerHTML = await res.text();
                         bindRefreshButton();
                     }
                 } catch {
+                    stopStageCycle();
                     insightsHost.innerHTML = '<div class="bento-card small" style="color: var(--status-danger);">Could not load your weekly summary. Try refreshing the page.</div>';
                 } finally {
+                    stopStageCycle();
                     insightsHost.setAttribute('aria-busy', 'false');
                 }
             }
@@ -293,8 +330,20 @@
             function bindRefreshButton() {
                 const btn = document.getElementById('refreshInsightsBtn');
                 btn?.addEventListener('click', async () => {
+                    const card = insightsHost.querySelector('.bento-card');
+                    const originalBtn = btn.innerHTML;
                     btn.disabled = true;
-                    btn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status"></span>';
+                    btn.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span><span>Refreshing</span>';
+                    let bar = null;
+                    if (card) {
+                        card.classList.add('loading-surface');
+                        bar = document.createElement('div');
+                        bar.className = 'loading-bar';
+                        bar.setAttribute('aria-hidden', 'true');
+                        card.prepend(bar);
+                        card.style.transition = 'opacity 180ms ease';
+                        card.style.opacity = '0.6';
+                    }
                     try {
                         const res = await fetch('/dashboard/refresh-insights', {
                             method: 'POST',
@@ -307,10 +356,15 @@
                             insightsHost.innerHTML = await res.text();
                             bindRefreshButton();
                             window.StreaklyUI.showToast('Summary updated', 'success');
+                            return;
                         }
+                        throw new Error('Refresh failed');
                     } catch {
                         window.StreaklyUI.showToast('Could not refresh summary', 'error');
                         btn.disabled = false;
+                        btn.innerHTML = originalBtn;
+                        bar?.remove();
+                        if (card) card.style.opacity = '';
                     }
                 });
             }
@@ -324,7 +378,9 @@
                 const habitId = btn.dataset.id;
                 const date = btn.dataset.date;
                 const row = btn.closest('.habit-row');
+                const prevHtml = btn.innerHTML;
                 btn.disabled = true;
+                btn.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span>';
 
                 try {
                     const body = new URLSearchParams({ id: habitId, date: date });
@@ -362,9 +418,11 @@
                         }
                         window.StreaklyUI.showToast(data.completed ? 'Marked done' : 'Undone', 'success');
                     } else {
+                        btn.innerHTML = prevHtml;
                         window.StreaklyUI.showToast('Could not update habit', 'error');
                     }
                 } catch {
+                    btn.innerHTML = prevHtml;
                     window.StreaklyUI.showToast('Connection error while updating habit', 'error');
                 } finally {
                     btn.disabled = false;

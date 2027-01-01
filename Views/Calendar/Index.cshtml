@@ -140,7 +140,7 @@
 
     <!-- Calendar Grid -->
     <div class="col-lg-9">
-        <div class="card">
+        <div class="card loading-surface" id="calendarGridCard">
             <div class="card-body">
                 <div class="calendar-container">
                     <!-- Calendar Header -->
@@ -303,9 +303,27 @@
         // Initialize popovers
         initializePopovers();
 
+        function setCalendarLoading(active) {
+            const card = document.getElementById('calendarGridCard');
+            const body = document.getElementById('calendarBody');
+            if (!card) return;
+            const existing = card.querySelector('.loading-bar');
+            if (active) {
+                if (!existing) {
+                    const bar = document.createElement('div');
+                    bar.className = 'loading-bar';
+                    bar.setAttribute('aria-hidden', 'true');
+                    card.prepend(bar);
+                }
+                if (body) body.style.opacity = '0.55';
+            } else {
+                existing?.remove();
+                if (body) body.style.opacity = '1';
+            }
+        }
+
         function loadCalendar(year, month) {
-            // Show loading state
-            document.getElementById('calendarBody').style.opacity = '0.5';
+            setCalendarLoading(true);
 
             fetch(`/calendar/get-calendar-data?year=${year}&month=${month}`)
                 .then(response => response.json())
@@ -319,7 +337,7 @@
                     showToast('Failed to load calendar data', 'error');
                 })
                 .finally(() => {
-                    document.getElementById('calendarBody').style.opacity = '1';
+                    setCalendarLoading(false);
                 });
         }
 
@@ -417,6 +435,7 @@
         }
 
         async function exportCalendar(format) {
+            setCalendarLoading(true);
             try {
                 showToast('Preparing export...', 'info');
                 
@@ -447,6 +466,8 @@
             } catch (error) {
                 console.error('Export error:', error);
                 showToast('Export failed. Please try again.', 'error');
+            } finally {
+                setCalendarLoading(false);
             }
         }
         

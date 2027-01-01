@@ -838,11 +838,110 @@ details.telemetry-disclosure[open] > summary .disclosure-chevron {
     color: var(--text-muted);
 }
 
-/* Shimmer Skeletons */
+/* Premium Loading Primitives */
+.loading-surface {
+    position: relative;
+    overflow: hidden;
+}
+
+.loading-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: transparent;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 2;
+}
+.loading-bar::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 45%;
+    background: linear-gradient(90deg, transparent, var(--coach), var(--brand), transparent);
+    animation: streaklyBarSweep 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+@keyframes streaklyBarSweep {
+    0% { transform: translateX(-110%); }
+    100% { transform: translateX(330%); }
+}
+
+.pulse-indicator {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--brand);
+    position: relative;
+    flex-shrink: 0;
+    display: inline-block;
+}
+.pulse-indicator.coach {
+    background: var(--coach);
+}
+.pulse-indicator::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: inherit;
+    animation: streaklyPulseRing 1.8s ease-out infinite;
+}
+@keyframes streaklyPulseRing {
+    0% { transform: scale(1); opacity: 0.65; }
+    100% { transform: scale(2.6); opacity: 0; }
+}
+
+.shimmer-text {
+    background: linear-gradient(90deg, var(--text-muted) 0%, var(--text-primary) 50%, var(--text-muted) 100%);
+    background-size: 220% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: var(--text-secondary);
+    animation: streaklyTextShimmer 2.2s linear infinite;
+    display: inline-block;
+}
+@keyframes streaklyTextShimmer {
+    0% { background-position: 180% 0; }
+    100% { background-position: -180% 0; }
+}
+
+.streaming-caret {
+    display: inline-block;
+    width: 2px;
+    height: 1em;
+    vertical-align: -0.15em;
+    margin-left: 2px;
+    border-radius: 1px;
+    background: var(--coach);
+    animation: streaklyCaretBlink 0.9s steps(2, start) infinite;
+}
+@keyframes streaklyCaretBlink {
+    0%, 49% { opacity: 1; }
+    50%, 100% { opacity: 0; }
+}
+
+.btn-spinner {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    border: 1.75px solid currentColor;
+    border-right-color: transparent;
+    display: inline-block;
+    flex-shrink: 0;
+    animation: streaklySpin 0.65s linear infinite;
+}
+@keyframes streaklySpin {
+    to { transform: rotate(360deg); }
+}
+
+/* Shimmer Skeletons (calm timing) */
 .skeleton {
     background: linear-gradient(90deg, var(--shimmer-base) 25%, var(--shimmer-highlight) 50%, var(--shimmer-base) 75%);
     background-size: 200% 100%;
-    animation: streaklyShimmer 1.5s infinite linear;
+    animation: streaklyShimmer 1.8s infinite ease-in-out;
     border-radius: 8px;
 }
 .skeleton-line { height: 14px; margin-bottom: 10px; }
@@ -1262,5 +1361,13 @@ details.telemetry-disclosure[open] > summary .disclosure-chevron {
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
         scroll-behavior: auto !important;
+    }
+    .shimmer-text {
+        background: none;
+        -webkit-text-fill-color: var(--text-secondary);
+        color: var(--text-secondary);
+    }
+    .pulse-indicator::after {
+        display: none;
     }
 }
