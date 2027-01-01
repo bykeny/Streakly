@@ -2,52 +2,57 @@ using HabitGoalTrackerApp.Data;
 using HabitGoalTrackerApp.Models;
 using HabitGoalTrackerApp.Services.Implementation;
 using HabitGoalTrackerApp.Services.Interfaces;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
 // Database configuration:
-// - If DATABASE_URL environment variable is set, use SQL Server with that connection string
-// - Otherwise, in Production environment, use in-memory database (for quick testing without SQL Server)
+// - If DATABASE_URL environment variable is set, use PostgreSQL with that connection string (key-value or URI)
+// - Otherwise, in Production environment, use in-memory database (for quick testing without PostgreSQL)
 // - In Development, use the connection string from appsettings.json
 var databaseUrl = Environment.GetEnvironmentVariable("DATABASE_URL");
-var useInMemory = false;
+var healthChecksBuilder = builder.Services.AddHealthChecks()
+    .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"]);
 
-if (!string.IsNullOrEmpty(databaseUrl))
+if (!string.IsNullOrWhiteSpace(databaseUrl))
 {
-    // DATABASE_URL explicitly provided - use SQL Server
-    Console.WriteLine("Using SQL Server database (DATABASE_URL provided)");
+    var normalized = PostgresConnectionStringHelper.Normalize(databaseUrl);
+    Console.WriteLine("Using PostgreSQL database (DATABASE_URL provided)");
     builder.Services.AddDbContext<ApplicationDbContext>(options =>
-        options.UseSqlServer(databaseUrl));
+        options.UseNpgsql(normalized));
+    healthChecksBuilder.AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
 }
 else if (builder.Environment.IsProduction())
 {
-    // Production without DATABASE_URL - use in-memory database
     Console.WriteLine("WARNING: No DATABASE_URL provided. Using in-memory database (data will be lost on restart).");
     builder.Services.AddDbContext<ApplicationDbContext>(options =>
         options.UseInMemoryDatabase("HabitGoalTrackerInMemory"));
-    useInMemory = true;
 }
 else
 {
-    // Development - use connection string from appsettings.json
-    var connectionString = builder.Configuration.GetConnectionString("HabitGoalConnection") 
+    var connectionString = builder.Configuration.GetConnectionString("HabitGoalConnection")
         ?? throw new InvalidOperationException("Connection string 'HabitGoalConnection' not found.");
-    Console.WriteLine("Using SQL Server database (from appsettings.json)");
+    var normalized = PostgresConnectionStringHelper.Normalize(connectionString);
+    Console.WriteLine("Using PostgreSQL database (from appsettings.json)");
     builder.Services.AddDbContext<ApplicationDbContext>(options =>
-        options.UseSqlServer(connectionString));
+        options.UseNpgsql(normalized));
+    healthChecksBuilder.AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
 }
+
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
+builder.Services.AddSingleton(TimeProvider.System);
 
 // Configure Identity with custom options (no default UI)
-builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options => {
+builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
+{
     // Sign-in settings
     options.SignIn.RequireConfirmedAccount = false;
     options.SignIn.RequireConfirmedEmail = true;
-    
+
     // Password settings
     options.Password.RequireDigit = true;
     options.Password.RequireLowercase = true;
@@ -55,12 +60,12 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options => {
     options.Password.RequireUppercase = true;
     options.Password.RequiredLength = 6;
     options.Password.RequiredUniqueChars = 1;
-    
+
     // Lockout settings
     options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
     options.Lockout.MaxFailedAccessAttempts = 5;
     options.Lockout.AllowedForNewUsers = true;
-    
+
     // User settings
     options.User.RequireUniqueEmail = true;
 })
@@ -93,6 +98,7 @@ builder.Services.AddScoped<IGoalService, GoalService>();
 builder.Services.AddScoped<ICalendarService, CalendarService>();
 builder.Services.AddScoped<IJournalService, JournalService>();
 builder.Services.AddScoped<IInsightsService, InsightsService>();
+builder.Services.AddScoped<IProfileService, ProfileService>();
 
 var app = builder.Build();
 
@@ -103,14 +109,14 @@ if (app.Environment.IsDevelopment())
 }
 else
 {
-    app.UseExceptionHandler("/home/error");
-    // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
+    app.UseExceptionHandler("/error");
     app.UseHsts();
 }
 
 app.UseHttpsRedirection();
 app.UseRouting();
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Serve dynamically uploaded files (e.g., profile images)
@@ -118,6 +124,16 @@ app.UseStaticFiles();
 
 // Serve pre-built static assets with fingerprinting
 app.MapStaticAssets();
+
+app.MapHealthChecks("/health/live", new HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("live")
+});
+
+app.MapHealthChecks("/health/ready", new HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("ready")
+});
 
 app.MapControllerRoute(
     name: "default",
@@ -127,23 +143,16 @@ app.MapControllerRoute(
 // Enable attribute routing
 app.MapControllers();
 
-// Only map Razor Pages if you still need them for other features
-// Remove this line to completely disable Identity Razor Pages
-// app.MapRazorPages().WithStaticAssets();
-
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    
-    // Check if using in-memory database (doesn't support migrations)
+
     if (db.Database.IsInMemory())
     {
-        // Ensure schema is created for in-memory database
         db.Database.EnsureCreated();
     }
     else
     {
-        // Apply pending migrations for SQL Server
         db.Database.Migrate();
     }
 }
@@ -152,3 +161,35 @@ app.Run();
 
 // Make Program class accessible to integration tests
 public partial class Program { }
+
+public sealed class DatabaseHealthCheck : IHealthCheck
+{
+    private readonly ApplicationDbContext _dbContext;
+
+    public DatabaseHealthCheck(ApplicationDbContext dbContext)
+    {
+        _dbContext = dbContext;
+    }
+
+    public async Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context,
+        CancellationToken cancellationToken = default)
+    {
+        if (_dbContext.Database.IsInMemory())
+        {
+            return HealthCheckResult.Healthy("In-memory database active.");
+        }
+
+        try
+        {
+            var canConnect = await _dbContext.Database.CanConnectAsync(cancellationToken);
+            return canConnect
+                ? HealthCheckResult.Healthy("PostgreSQL connection healthy.")
+                : HealthCheckResult.Unhealthy("Unable to connect to PostgreSQL.");
+        }
+        catch (Exception ex)
+        {
+            return HealthCheckResult.Unhealthy("Database health check failed.", ex);
+        }
+    }
+}

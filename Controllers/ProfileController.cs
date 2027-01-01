@@ -1,35 +1,32 @@
-﻿using HabitGoalTrackerApp.Data;
-using HabitGoalTrackerApp.Models;
+﻿using HabitGoalTrackerApp.Models;
 using HabitGoalTrackerApp.Models.ViewModels;
+using HabitGoalTrackerApp.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using System.IO;
-using System.Linq;
-using System.Threading.Tasks;
 
 namespace HabitGoalTrackerApp.Controllers
 {
     [Authorize]
     public class ProfileController : Controller
     {
+        private static readonly byte[] JpegSignature = [0xFF, 0xD8, 0xFF];
+        private static readonly byte[] PngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly SignInManager<ApplicationUser> _signInManager;
-        private readonly ApplicationDbContext _context;
+        private readonly IProfileService _profileService;
         private readonly IWebHostEnvironment _environment;
 
         public ProfileController(
             UserManager<ApplicationUser> userManager,
             SignInManager<ApplicationUser> signInManager,
-            ApplicationDbContext context,
+            IProfileService profileService,
             IWebHostEnvironment environment)
         {
             _userManager = userManager;
             _signInManager = signInManager;
-            _context = context;
+            _profileService = profileService;
             _environment = environment;
         }
 
@@ -43,18 +40,7 @@ namespace HabitGoalTrackerApp.Controllers
                 return NotFound();
             }
 
-            // Get user statistics
-            var totalHabits = await _context.Habits.CountAsync(h => h.UserId == user.Id);
-            var totalGoals = await _context.Goals.CountAsync(g => g.UserId == user.Id);
-            var completedGoals = await _context.Goals.CountAsync(g => g.UserId == user.Id && g.CompletedAt != null);
-
-            // Calculate current streak (simplified)
-            var habits = await _context.Habits
-                .Where(h => h.UserId == user.Id && h.IsActive)
-                .Include(h => h.Completions)
-                .ToListAsync();
-
-            var currentStreak = CalculateCurrentStreak(habits);
+            var stats = await _profileService.GetProfileStatsAsync(user.Id);
 
             var viewModel = new ProfileViewModel
             {
@@ -72,10 +58,10 @@ namespace HabitGoalTrackerApp.Controllers
                 ProfileImagePath = user.ProfileImagePath,
                 CreatedAt = user.CreatedAt,
                 LastLoginAt = user.LastLoginAt,
-                TotalHabits = totalHabits,
-                TotalGoals = totalGoals,
-                CompletedGoals = completedGoals,
-                CurrentStreak = currentStreak
+                TotalHabits = stats.TotalHabits,
+                TotalGoals = stats.TotalGoals,
+                CompletedGoals = stats.CompletedGoals,
+                CurrentStreak = stats.CurrentStreak
             };
 
             return View(viewModel);
@@ -91,23 +77,7 @@ namespace HabitGoalTrackerApp.Controllers
                 return NotFound();
             }
 
-            var viewModel = new ProfileViewModel
-            {
-                Id = user.Id,
-                FirstName = user.FirstName,
-                LastName = user.LastName,
-                Email = user.Email!,
-                PhoneNumber = user.PhoneNumber,
-                Bio = user.Bio,
-                TimeZone = user.TimeZone,
-                DateFormat = user.DateFormat,
-                EmailNotifications = user.EmailNotifications,
-                DailyReminders = user.DailyReminders,
-                WeeklyReports = user.WeeklyReports,
-                ProfileImagePath = user.ProfileImagePath
-            };
-
-            return View(viewModel);
+            return View(MapToViewModel(user));
         }
 
         // POST: profile/edit
@@ -116,67 +86,61 @@ namespace HabitGoalTrackerApp.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Edit(ProfileViewModel model)
         {
-            if (!ModelState.IsValid)
-            {
-                return View(model);
-            }
-
             var user = await _userManager.GetUserAsync(User);
             if (user == null)
             {
                 return NotFound();
             }
 
-            // Handle profile image deletion
+            // Email is read-only and cannot be modified via this endpoint
+            model.Email = user.Email!;
+            ModelState.Remove(nameof(ProfileViewModel.Email));
+
+            if (!ModelState.IsValid)
+            {
+                model.ProfileImagePath = user.ProfileImagePath;
+                return View(model);
+            }
+
+            var profilesPath = Path.Combine(_environment.WebRootPath, "images", "profiles");
+
             if (model.DeleteProfileImage && !string.IsNullOrEmpty(user.ProfileImagePath))
             {
-                // Delete the physical file
-                var profilesPath = Path.Combine(_environment.WebRootPath, "images", "profiles");
-                var fileName = Path.GetFileName(user.ProfileImagePath);
-                var filePath = Path.Combine(profilesPath, fileName);
-
-                if (System.IO.File.Exists(filePath))
-                {
-                    System.IO.File.Delete(filePath);
-                }
-
-                // Clear the profile image path
+                DeleteExistingAvatar(profilesPath, user.ProfileImagePath);
                 user.ProfileImagePath = null;
             }
-            // Handle profile image upload (only if not deleting)
             else if (model.ProfileImageFile != null && model.ProfileImageFile.Length > 0)
             {
-                // Validate file type
-                var allowedExtensions = new[] { ".jpg", ".jpeg", ".png" };
-                var extension = Path.GetExtension(model.ProfileImageFile.FileName).ToLower();
-                if (!allowedExtensions.Contains(extension))
-                {
-                    ModelState.AddModelError("ProfileImageFile", "Only JPEG and PNG files are allowed.");
-                    return View(model);
-                }
-
-                // Validate file size (max 2MB)
                 if (model.ProfileImageFile.Length > 2 * 1024 * 1024)
                 {
                     ModelState.AddModelError("ProfileImageFile", "File size must be less than 2MB.");
+                    model.ProfileImagePath = user.ProfileImagePath;
                     return View(model);
                 }
 
-                // Create directory if it doesn't exist
-                var profilesPath = Path.Combine(_environment.WebRootPath, "images", "profiles");
+                var detectedExtension = await DetectImageExtensionAsync(model.ProfileImageFile);
+                if (detectedExtension == null)
+                {
+                    ModelState.AddModelError("ProfileImageFile", "Only valid JPEG and PNG image files are allowed.");
+                    model.ProfileImagePath = user.ProfileImagePath;
+                    return View(model);
+                }
+
                 Directory.CreateDirectory(profilesPath);
 
-                // Generate unique filename
-                var fileName = $"{user.Id}.jpg";
+                if (!string.IsNullOrEmpty(user.ProfileImagePath))
+                {
+                    DeleteExistingAvatar(profilesPath, user.ProfileImagePath);
+                }
+
+                var fileName = $"{user.Id}-{Guid.NewGuid():N}{detectedExtension}";
                 var filePath = Path.Combine(profilesPath, fileName);
 
-                // Save the file
-                using (var stream = new FileStream(filePath, FileMode.Create))
+                await using (var stream = new FileStream(filePath, FileMode.Create))
                 {
                     await model.ProfileImageFile.CopyToAsync(stream);
                 }
 
-                // Update user profile image path
                 user.ProfileImagePath = $"/images/profiles/{fileName}";
             }
 
@@ -185,7 +149,7 @@ namespace HabitGoalTrackerApp.Controllers
             user.PhoneNumber = model.PhoneNumber;
             user.Bio = model.Bio;
             user.TimeZone = model.TimeZone;
-            user.DateFormat = model.DateFormat;
+            user.DateFormat = string.IsNullOrWhiteSpace(model.DateFormat) ? "MM/dd/yyyy" : model.DateFormat;
             user.EmailNotifications = model.EmailNotifications;
             user.DailyReminders = model.DailyReminders;
             user.WeeklyReports = model.WeeklyReports;
@@ -193,32 +157,6 @@ namespace HabitGoalTrackerApp.Controllers
             var result = await _userManager.UpdateAsync(user);
             if (result.Succeeded)
             {
-                // Update email if changed
-                if (user.Email != model.Email)
-                {
-                    var setEmailResult = await _userManager.SetEmailAsync(user, model.Email);
-                    if (setEmailResult.Succeeded)
-                    {
-                        var setUserNameResult = await _userManager.SetUserNameAsync(user, model.Email);
-                        if (!setUserNameResult.Succeeded)
-                        {
-                            foreach (var error in setUserNameResult.Errors)
-                            {
-                                ModelState.AddModelError(string.Empty, error.Description);
-                            }
-                            return View(model);
-                        }
-                    }
-                    else
-                    {
-                        foreach (var error in setEmailResult.Errors)
-                        {
-                            ModelState.AddModelError(string.Empty, error.Description);
-                        }
-                        return View(model);
-                    }
-                }
-
                 TempData["SuccessMessage"] = "Your profile has been updated successfully.";
                 return RedirectToAction(nameof(Index));
             }
@@ -228,6 +166,7 @@ namespace HabitGoalTrackerApp.Controllers
                 ModelState.AddModelError(string.Empty, error.Description);
             }
 
+            model.ProfileImagePath = user.ProfileImagePath;
             return View(model);
         }
 
@@ -271,37 +210,60 @@ namespace HabitGoalTrackerApp.Controllers
             return View(model);
         }
 
-        private int CalculateCurrentStreak(List<Habit> habits)
+        private static ProfileViewModel MapToViewModel(ApplicationUser user) => new()
         {
-            if (!habits.Any()) return 0;
+            Id = user.Id,
+            FirstName = user.FirstName,
+            LastName = user.LastName,
+            Email = user.Email!,
+            PhoneNumber = user.PhoneNumber,
+            Bio = user.Bio,
+            TimeZone = user.TimeZone,
+            DateFormat = user.DateFormat,
+            EmailNotifications = user.EmailNotifications,
+            DailyReminders = user.DailyReminders,
+            WeeklyReports = user.WeeklyReports,
+            ProfileImagePath = user.ProfileImagePath
+        };
 
-            var currentDate = DateTime.Today;
-            var streak = 0;
+        private static void DeleteExistingAvatar(string profilesPath, string imagePath)
+        {
+            var fileName = Path.GetFileName(imagePath);
+            if (string.IsNullOrEmpty(fileName)) return;
 
-            while (true)
+            var fullPath = Path.Combine(profilesPath, fileName);
+            if (System.IO.File.Exists(fullPath))
             {
-                var scheduledHabits = habits.Where(h => h.IsScheduledForDate(currentDate)).ToList();
-                if (!scheduledHabits.Any())
-                {
-                    currentDate = currentDate.AddDays(-1);
-                    continue;
-                }
+                System.IO.File.Delete(fullPath);
+            }
+        }
 
-                var completedHabits = scheduledHabits.Where(h => h.Completions.Any(c => c.CompletedDate.Date == currentDate)).Count();
-                var completionRate = (decimal)completedHabits / scheduledHabits.Count;
-
-                if (completionRate >= 0.8m) // 80% completion rate required for streak
-                {
-                    streak++;
-                    currentDate = currentDate.AddDays(-1);
-                }
-                else
-                {
-                    break;
-                }
+        private static async Task<string?> DetectImageExtensionAsync(IFormFile file)
+        {
+            var allowedExtensions = new[] { ".jpg", ".jpeg", ".png" };
+            var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (!allowedExtensions.Contains(ext))
+            {
+                return null;
             }
 
-            return streak;
+            var header = new byte[8];
+            await using var stream = file.OpenReadStream();
+            var bytesRead = await stream.ReadAsync(header.AsMemory(0, header.Length));
+
+            if (bytesRead >= JpegSignature.Length &&
+                header.AsSpan(0, JpegSignature.Length).SequenceEqual(JpegSignature))
+            {
+                return ".jpg";
+            }
+
+            if (bytesRead >= PngSignature.Length &&
+                header.AsSpan(0, PngSignature.Length).SequenceEqual(PngSignature))
+            {
+                return ".png";
+            }
+
+            return null;
         }
     }
 }

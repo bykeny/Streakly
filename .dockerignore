@@ -1,0 +1,15 @@
+bin/
+obj/
+.git/
+.gitignore
+.github/
+.vs/
+.vscode/
+.idea/
+Tests/
+terraform/
+*.md
+.env
+.env.*
+docker-compose*.yml
+wwwroot/images/profiles/

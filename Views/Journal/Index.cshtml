@@ -228,7 +228,7 @@ else
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
-                        'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]')?.value || ''
+                        'RequestVerificationToken': document.querySelector('meta[name="csrf-token"]')?.content || ''
                     }
                 })
                 .then(response => response.json())

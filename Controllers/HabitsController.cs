@@ -1,30 +1,31 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Rendering;
-using Microsoft.EntityFrameworkCore;
-using HabitGoalTrackerApp.Data;
-using HabitGoalTrackerApp.Models;
-using Microsoft.AspNetCore.Authorization;
-using HabitGoalTrackerApp.Services.Interfaces;
-using Microsoft.AspNetCore.Identity;
+﻿using HabitGoalTrackerApp.Models;
 using HabitGoalTrackerApp.Models.ViewModels;
+using HabitGoalTrackerApp.Services.Implementation;
+using HabitGoalTrackerApp.Services.Interfaces;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 
 namespace HabitGoalTrackerApp.Controllers
 {
     [Authorize]
     public class HabitsController : Controller
     {
-        //private readonly ApplicationDbContext _context;
         private readonly IHabitService _habitService;
         private readonly UserManager<ApplicationUser> _userManager;
+        private readonly ILogger<HabitsController> _logger;
+        private readonly TimeProvider _timeProvider;
 
-        public HabitsController(IHabitService habitService, UserManager<ApplicationUser> userManager)
+        public HabitsController(
+            IHabitService habitService,
+            UserManager<ApplicationUser> userManager,
+            ILogger<HabitsController> logger,
+            TimeProvider timeProvider)
         {
             _habitService = habitService;
             _userManager = userManager;
+            _logger = logger;
+            _timeProvider = timeProvider;
         }
 
         // GET: habits
@@ -32,21 +33,26 @@ namespace HabitGoalTrackerApp.Controllers
         public async Task<IActionResult> Index()
         {
             var userId = _userManager.GetUserId(User)!;
+            var today = StreakCalculator.GetUserLocalToday(_timeProvider);
             var habits = await _habitService.GetUserHabitsAsync(userId);
 
             var viewModel = new List<HabitListViewModel>();
 
             foreach (var habit in habits)
             {
-                var isCompletedToday = await _habitService.IsHabitCompletedTodayAsync(habit.Id);
-                var streak = await _habitService.GetHabitStreakAsync(habit.Id);
+                var completedDates = habit.Completions
+                    .Select(c => c.CompletedDate.Date)
+                    .ToHashSet();
 
-                var last7Days = new List<bool>();
+                var isScheduledToday = habit.IsScheduledForDate(today);
+                var isCompletedToday = completedDates.Contains(today);
+                var streak = StreakCalculator.CalculateHabitStreak(habit, today);
+
+                var last7Days = new List<bool>(7);
                 for (int i = 6; i >= 0; i--)
                 {
-                    var date = DateTime.Today.AddDays(-i);
-                    var completed = habit.Completions.Any(c => c.CompletedDate.Date == date);
-                    last7Days.Add(completed);
+                    var date = today.AddDays(-i);
+                    last7Days.Add(completedDates.Contains(date));
                 }
 
                 viewModel.Add(new HabitListViewModel
@@ -60,6 +66,8 @@ namespace HabitGoalTrackerApp.Controllers
                     CreatedAt = habit.CreatedAt,
                     CurrentStreak = streak,
                     IsCompletedToday = isCompletedToday,
+                    IsScheduledToday = isScheduledToday,
+                    RepeatScheduleDisplay = habit.GetRepeatScheduleDisplay(),
                     Last7Days = last7Days
                 });
             }
@@ -79,23 +87,24 @@ namespace HabitGoalTrackerApp.Controllers
                 return NotFound();
             }
 
-            var isCompletedToday = await _habitService.IsHabitCompletedTodayAsync(habit.Id);
-            var currentStreak = await _habitService.GetHabitStreakAsync(habit.Id);
+            var today = StreakCalculator.GetUserLocalToday(_timeProvider);
+            var completedDates = habit.Completions
+                .Select(c => c.CompletedDate.Date)
+                .ToHashSet();
 
-            var allCompletions = habit.Completions
-                .OrderBy(c => c.CompletedDate).ToList();
-            var longestStreak = CalculateLongestStreak(allCompletions);
+            var isCompletedToday = completedDates.Contains(today);
+            var isScheduledToday = habit.IsScheduledForDate(today);
+            var currentStreak = StreakCalculator.CalculateHabitStreak(habit, today);
+            var longestStreak = StreakCalculator.CalculateLongestHabitStreak(habit);
 
-
-            var completionHistory = new List<HabitCompletionDay>();
+            var completionHistory = new List<HabitCompletionDay>(30);
             for (int i = 29; i >= 0; i--)
             {
-                var date = DateTime.Today.AddDays(-i);
-                var completed = habit.Completions.Any(c => c.CompletedDate.Date == date);
+                var date = today.AddDays(-i);
                 completionHistory.Add(new HabitCompletionDay
                 {
                     Date = date,
-                    IsCompleted = completed
+                    IsCompleted = completedDates.Contains(date)
                 });
             }
 
@@ -112,6 +121,8 @@ namespace HabitGoalTrackerApp.Controllers
                 LongestStreak = longestStreak,
                 TotalCompletions = habit.Completions.Count,
                 IsCompletedToday = isCompletedToday,
+                IsScheduledToday = isScheduledToday,
+                RepeatScheduleDisplay = habit.GetRepeatScheduleDisplay(),
                 CompletionHistory = completionHistory
             };
 
@@ -126,8 +137,6 @@ namespace HabitGoalTrackerApp.Controllers
         }
 
         // POST: habits/create
-        // To protect from overposting attacks, enable the specific properties you want to bind to.
-        // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
         [Route("habits/create")]
         [HttpPost]
         [ValidateAntiForgeryToken]
@@ -167,10 +176,9 @@ namespace HabitGoalTrackerApp.Controllers
                         customDays = parsedDays.ToList();
                     }
                 }
-                catch (Exception ex)
+                catch (System.Text.Json.JsonException ex)
                 {
-                    Console.WriteLine($"Error parsing custom days: {ex.Message}");
-                    throw;
+                    _logger.LogWarning(ex, "Invalid CustomDays JSON for habit {HabitId}", habit.Id);
                 }
             }
 
@@ -190,8 +198,6 @@ namespace HabitGoalTrackerApp.Controllers
         }
 
         // POST: habits/edit/5
-        // To protect from overposting attacks, enable the specific properties you want to bind to.
-        // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
         [Route("habits/edit/{id}")]
         [HttpPost]
         [ValidateAntiForgeryToken]
@@ -211,11 +217,8 @@ namespace HabitGoalTrackerApp.Controllers
                     TempData["SuccessMessage"] = "Habit updated successfully!";
                     return RedirectToAction(nameof(Index));
                 }
-                else
-                {
-                    ModelState.AddModelError("", "An error occurred while updating the habit.");
-                    // return NotFound();
-                }
+
+                ModelState.AddModelError("", "An error occurred while updating the habit.");
             }
 
             return View(model);
@@ -248,12 +251,10 @@ namespace HabitGoalTrackerApp.Controllers
             if (success)
             {
                 TempData["SuccessMessage"] = "Habit deleted successfully!";
-                //return RedirectToAction(nameof(Index));
             }
             else
             {
-                ModelState.AddModelError("", "An error occurred while deleting the habit.");
-                //return View();
+                TempData["ErrorMessage"] = "Habit not found or could not be deleted.";
             }
 
             return RedirectToAction(nameof(Index));
@@ -261,21 +262,25 @@ namespace HabitGoalTrackerApp.Controllers
 
         [Route("habits/toggle-completion")]
         [HttpPost]
-        public async Task<IActionResult> ToggleCompletion(int id)
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ToggleCompletion(int id, DateTime? date = null)
         {
             var userId = _userManager.GetUserId(User)!;
-            var isCompleted = await _habitService.IsHabitCompletedTodayAsync(id);
-
-            bool success;
-
-            if (isCompleted)
+            var habit = await _habitService.GetHabitByIdAsync(id, userId);
+            if (habit == null)
             {
-                success = await _habitService.UnmarkHabitCompleteAsync(id, userId);
+                return Json(new { success = false, message = "Habit not found" });
             }
-            else
-            {
-                success = await _habitService.MarkHabitCompleteAsync(id, userId);
-            }
+
+            var targetDate = date.HasValue
+                ? StreakCalculator.NormalizeUtcDate(date.Value)
+                : StreakCalculator.GetUserLocalToday(_timeProvider);
+
+            var isCompleted = habit.Completions.Any(c => c.CompletedDate.Date == targetDate.Date);
+
+            bool success = isCompleted
+                ? await _habitService.UnmarkHabitCompleteAsync(id, userId, targetDate)
+                : await _habitService.MarkHabitCompleteAsync(id, userId, targetDate);
 
             if (success)
             {
@@ -285,68 +290,21 @@ namespace HabitGoalTrackerApp.Controllers
             return Json(new { success = false });
         }
 
-        private async Task<bool> HabitExists(int id)
-        {
-            var habits = await _habitService.GetUserHabitsAsync(_userManager.GetUserId(User)!);
-            return habits.Any(h => h.Id == id);
-        }
-
         [Route("habits/toggle-status/{id}")]
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> ToggleStatus(int id, bool isActive)
         {
             var userId = _userManager.GetUserId(User)!;
-            var habit = await _habitService.GetHabitByIdAsync(id, userId);
-
-            if (habit == null)
-            {
-                return Json(new { success = false, message = "Habit not found" });
-            }
-
-            var editModel = new EditHabitViewModel
-            {
-                Id = habit.Id,
-                Title = habit.Title,
-                Description = habit.Description,
-                IconName = habit.IconName,
-                Color = habit.Color,
-                IsActive = isActive
-            };
-
-            var success = await _habitService.UpdateHabitAsync(id, editModel, userId);
+            var success = await _habitService.ToggleHabitStatusAsync(id, isActive, userId);
 
             if (success)
             {
                 var statusText = isActive ? "resumed" : "paused";
-                return Json(new { success = true, message = $"Habit {statusText} successfully", isActive = isActive });
+                return Json(new { success = true, message = $"Habit {statusText} successfully", isActive });
             }
 
-            return Json(new { success = false, message = "Failed to update habit status" });
-        }
-
-        private int CalculateLongestStreak(List<HabitCompletion> completions)
-        {
-            if (!completions.Any()) return 0;
-
-            var dates = completions.Select(c => c.CompletedDate.Date).Distinct().OrderBy(d => d).ToList();
-
-            int longestStreak = 1;
-            int currentStreak = 1;
-
-            for (int i = 1; i < dates.Count; i++)
-            {
-                if (dates[i] == dates[i - 1].AddDays(1))
-                {
-                    currentStreak++;
-                    longestStreak = Math.Max(longestStreak, currentStreak);
-                }
-                else
-                {
-                    currentStreak = 1;
-                }
-            }
-
-            return longestStreak;
+            return Json(new { success = false, message = "Habit not found or failed to update status" });
         }
     }
 }

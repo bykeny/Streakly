@@ -234,10 +234,19 @@
     </div>
 </div>
 
+<script type="application/json" id="calendarWeeksData">@Html.Raw(Json.Serialize(Model.Weeks))</script>
+
 <script>
     document.addEventListener('DOMContentLoaded', function() {
         let currentYear = @Model.Year;
         let currentMonth = @Model.Month;
+        const calendarWeeks = JSON.parse(document.getElementById('calendarWeeksData')?.textContent || '[]');
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text == null ? '' : String(text);
+            return div.innerHTML;
+        }
 
         // Navigation buttons
         document.getElementById('prevMonth').addEventListener('click', function() {
@@ -334,7 +343,7 @@
             const dayData = findDayData(date);
             if (!dayData) return;
 
-            document.getElementById('dayDetailsModalLabel').textContent = `Details for ${new Date(date).toLocaleDateString()}`;
+            document.getElementById('dayDetailsModalLabel').textContent = `Details for ${new Date(date + 'T00:00:00').toLocaleDateString()}`;
 
             let content = '<div class="day-details">';
 
@@ -348,8 +357,8 @@
                     content += `
                         <div class="col-md-6 mb-2">
                             <div class="d-flex align-items-center">
-                                <div class="habit-dot ${status} me-2" style="background-color: ${habit.color};"></div>
-                                <span class="${habit.isCompleted ? 'text-success' : 'text-muted'}">${icon} ${habit.name}</span>
+                                <div class="habit-dot ${status} me-2" style="background-color: ${escapeHtml(habit.color)};"></div>
+                                <span class="${habit.isCompleted ? 'text-success' : 'text-muted'}">${icon} ${escapeHtml(habit.name)}</span>
                             </div>
                         </div>
                     `;
@@ -364,10 +373,10 @@
                     content += `
                         <div class="goal-progress-item mb-2 p-2 bg-light rounded">
                             <div class="d-flex justify-content-between align-items-center">
-                                <span class="fw-medium">${goal.title}</span>
-                                <span class="text-success">+${goal.value} ${goal.unit}</span>
+                                <span class="fw-medium">${escapeHtml(goal.title)}</span>
+                                <span class="text-success">+${escapeHtml(goal.value)} ${escapeHtml(goal.unit || '')}</span>
                             </div>
-                            ${goal.notes ? `<small class="text-muted">${goal.notes}</small>` : ''}
+                            ${goal.notes ? `<small class="text-muted">${escapeHtml(goal.notes)}</small>` : ''}
                         </div>
                     `;
                 });
@@ -386,17 +395,28 @@
         }
 
         function findDayData(date) {
-            // This would find the day data from the current calendar model
-            // For now, return mock data
-            return {
-                habits: [
-                    {name: 'Morning Exercise', isCompleted: true, color: '#10b981'},
-                    {name: 'Read 30 minutes', isCompleted: false, color: '#3b82f6'}
-                ],
-                goals: [
-                    {title: 'Read 12 books', value: 0.5, unit: 'books', notes: 'Finished chapter 3'}
-                ]
-            };
+            for (const week of calendarWeeks) {
+                const days = week.days || [];
+                for (const day of days) {
+                    const dayDate = (day.date || '').substring(0, 10);
+                    if (dayDate === date) {
+                        return {
+                            habits: (day.habitStatuses || []).map(h => ({
+                                name: h.habitTitle,
+                                isCompleted: h.isCompleted,
+                                color: h.color || '#3b82f6'
+                            })),
+                            goals: (day.goalProgress || []).map(g => ({
+                                title: g.goalTitle,
+                                value: g.progressValue,
+                                unit: g.unit || '',
+                                notes: g.notes || ''
+                            }))
+                        };
+                    }
+                }
+            }
+            return { habits: [], goals: [] };
         }
 
         async function exportCalendar(format) {
@@ -460,8 +480,8 @@
                     isActive: habit.isActive,
                     repeatType: habit.repeatType || 'Daily',
                     completionStats: {
-                        totalScheduled: Object.keys(habit.scheduledDates || {}).length,
-                        totalCompleted: Object.keys(habit.completionDates || {}).filter(date => habit.completionDates[date]).length
+                        totalScheduled: Object.values(habit.scheduleData || {}).filter(Boolean).length,
+                        totalCompleted: Object.values(habit.completionData || {}).filter(Boolean).length
                     }
                 })),
                 dailyData: []
@@ -798,7 +818,8 @@
             {
                 var status = habit.IsCompleted ? "✓" : "○";
                 var textClass = habit.IsCompleted ? "text-success" : "text-muted";
-                content += $"<small class='{textClass}'>{status} {habit.HabitTitle}</small><br/>";
+                var safeTitle = System.Net.WebUtility.HtmlEncode(habit.HabitTitle);
+                content += $"<small class='{textClass}'>{status} {safeTitle}</small><br/>";
             }
             if (day.HabitStatuses.Count > 3)
             {
@@ -811,7 +832,9 @@
             content += $"<small class='text-success'><strong>Goal Progress ({day.GoalProgress.Count}):</strong></small><br/>";
             foreach (var progress in day.GoalProgress.Take(2))
             {
-                content += $"<small class='text-success'>⚡ {progress.GoalTitle}: +{progress.ProgressValue} {progress.Unit}</small><br/>";
+                var safeGoal = System.Net.WebUtility.HtmlEncode(progress.GoalTitle);
+                var safeUnit = System.Net.WebUtility.HtmlEncode(progress.Unit ?? string.Empty);
+                content += $"<small class='text-success'>⚡ {safeGoal}: +{progress.ProgressValue} {safeUnit}</small><br/>";
             }
             if (day.GoalProgress.Count > 2)
             {

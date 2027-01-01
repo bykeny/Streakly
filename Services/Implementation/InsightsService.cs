@@ -9,39 +9,42 @@ namespace HabitGoalTrackerApp.Services.Implementation
     public class InsightsService : IInsightsService
     {
         private readonly ApplicationDbContext _context;
+        private readonly ILogger<InsightsService> _logger;
+        private readonly TimeProvider _timeProvider;
 
-        public InsightsService(ApplicationDbContext context)
+        public InsightsService(
+            ApplicationDbContext context,
+            ILogger<InsightsService> logger,
+            TimeProvider timeProvider)
         {
             _context = context;
+            _logger = logger;
+            _timeProvider = timeProvider;
         }
 
         public async Task<WeeklyInsightsViewModel?> GetWeeklyInsightsAsync(string userId)
         {
             try
             {
-                // Get data from the past 7 days
-                var endDate = DateTime.Today;
-                var startDate = endDate.AddDays(-7);
+                var endDate = StreakCalculator.GetUserLocalToday(_timeProvider);
+                var endDateExclusive = endDate.AddDays(1);
+                var startDate = endDate.AddDays(-6); // 7-day rolling window including today
 
-                // Get habits with completions
                 var habits = await _context.Habits
                     .Include(h => h.Completions)
                     .Where(h => h.UserId == userId && h.IsActive)
                     .ToListAsync();
 
-                // Get goals
                 var goals = await _context.Goals
                     .Include(g => g.ProgressEntries)
                     .Where(g => g.UserId == userId && g.CompletedAt == null)
                     .ToListAsync();
 
-                // Get journal entries
                 var journalEntries = await _context.JournalEntries
-                    .Where(j => j.UserId == userId && j.CreatedAt >= startDate && j.CreatedAt <= endDate)
+                    .Where(j => j.UserId == userId && j.CreatedAt >= startDate && j.CreatedAt < endDateExclusive)
                     .OrderBy(j => j.CreatedAt)
                     .ToListAsync();
 
-                // Check if we have enough data
                 if (!habits.Any() && !goals.Any() && !journalEntries.Any())
                 {
                     return new WeeklyInsightsViewModel
@@ -51,13 +54,11 @@ namespace HabitGoalTrackerApp.Services.Implementation
                     };
                 }
 
-                // Analyze patterns using ML.NET-style analysis
-                var insights = AnalyzePatterns(habits, goals, journalEntries, startDate, endDate);
-
-                return insights;
+                return AnalyzePatterns(habits, goals, journalEntries, startDate, endDate);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                _logger.LogError(ex, "Failed to generate weekly insights for user {UserId}", userId);
                 return new WeeklyInsightsViewModel
                 {
                     HasData = false,
@@ -67,17 +68,16 @@ namespace HabitGoalTrackerApp.Services.Implementation
         }
 
         private WeeklyInsightsViewModel AnalyzePatterns(
-            List<Habit> habits, 
-            List<Goal> goals, 
-            List<JournalEntry> journalEntries, 
-            DateTime startDate, 
+            List<Habit> habits,
+            List<Goal> goals,
+            List<JournalEntry> journalEntries,
+            DateTime startDate,
             DateTime endDate)
         {
             var insights = new List<string>();
             var recommendations = new List<string>();
             var summaryParts = new List<string>();
 
-            // Analyze habit completion patterns
             if (habits.Any())
             {
                 var habitAnalysis = AnalyzeHabits(habits, startDate, endDate);
@@ -87,7 +87,6 @@ namespace HabitGoalTrackerApp.Services.Implementation
                     summaryParts.Add(habitAnalysis.Summary);
             }
 
-            // Analyze goal progress patterns
             if (goals.Any())
             {
                 var goalAnalysis = AnalyzeGoals(goals, startDate, endDate);
@@ -97,7 +96,6 @@ namespace HabitGoalTrackerApp.Services.Implementation
                     summaryParts.Add(goalAnalysis.Summary);
             }
 
-            // Analyze journal mood patterns
             if (journalEntries.Any())
             {
                 var journalAnalysis = AnalyzeJournal(journalEntries);
@@ -107,20 +105,17 @@ namespace HabitGoalTrackerApp.Services.Implementation
                     summaryParts.Add(journalAnalysis.Summary);
             }
 
-            // Cross-analysis: habits vs mood correlation
             if (habits.Any() && journalEntries.Any())
             {
-                var correlation = AnalyzeHabitMoodCorrelation(habits, journalEntries, startDate, endDate);
+                var correlation = AnalyzeHabitMoodCorrelation(habits, journalEntries, startDate);
                 if (!string.IsNullOrEmpty(correlation))
                     insights.Add(correlation);
             }
 
-            // Generate summary
             var summary = summaryParts.Any()
                 ? string.Join(" ", summaryParts)
                 : "You've been making progress this week! Keep up the great work.";
 
-            // Generate encouragement
             var encouragement = GenerateEncouragement(habits, goals, journalEntries);
 
             return new WeeklyInsightsViewModel
@@ -130,28 +125,27 @@ namespace HabitGoalTrackerApp.Services.Implementation
                 Recommendations = recommendations.Take(3).ToList(),
                 Encouragement = encouragement,
                 HasData = true,
-                GeneratedAt = DateTime.UtcNow
+                GeneratedAt = _timeProvider.GetUtcNow().UtcDateTime
             };
         }
 
-        private (List<string> Insights, List<string> Recommendations, string Summary) AnalyzeHabits(
+        private static (List<string> Insights, List<string> Recommendations, string Summary) AnalyzeHabits(
             List<Habit> habits, DateTime startDate, DateTime endDate)
         {
             var insights = new List<string>();
             var recommendations = new List<string>();
             var summaryParts = new List<string>();
 
-            // Calculate completion rates
             var habitStats = habits.Select(h =>
             {
                 var completions = h.Completions
-                    .Where(c => c.CompletedDate.Date >= startDate && c.CompletedDate.Date <= endDate)
+                    .Where(c => c.CompletedDate.Date >= startDate.Date && c.CompletedDate.Date <= endDate.Date)
                     .ToList();
                 var scheduledDays = Enumerable.Range(0, 7)
                     .Select(i => startDate.AddDays(i))
                     .Count(d => h.IsScheduledForDate(d));
                 var completionRate = scheduledDays > 0 ? (double)completions.Count / scheduledDays * 100 : 0;
-                var streak = CalculateStreak(h, endDate);
+                var streak = StreakCalculator.CalculateHabitStreak(h, endDate);
 
                 return new
                 {
@@ -163,14 +157,12 @@ namespace HabitGoalTrackerApp.Services.Implementation
                 };
             }).ToList();
 
-            // Find best performing habit
             var bestHabit = habitStats.OrderByDescending(h => h.CompletionRate).FirstOrDefault();
-            if (bestHabit != null && bestHabit.CompletionRate >= 80)
+            if (bestHabit != null && bestHabit.CompletionRate >= 80 && bestHabit.ScheduledDays > 0)
             {
                 insights.Add($"You're excelling at '{bestHabit.Habit.Title}' with a {bestHabit.CompletionRate:F0}% completion rate!");
             }
 
-            // Find struggling habits
             var strugglingHabits = habitStats.Where(h => h.CompletionRate < 50 && h.ScheduledDays > 0).ToList();
             if (strugglingHabits.Any())
             {
@@ -179,7 +171,6 @@ namespace HabitGoalTrackerApp.Services.Implementation
                 recommendations.Add($"Try setting a reminder for '{habit.Habit.Title}' or break it into smaller steps.");
             }
 
-            // Streak analysis
             var longestStreak = habitStats.Max(h => h.Streak);
             if (longestStreak >= 7)
             {
@@ -187,7 +178,6 @@ namespace HabitGoalTrackerApp.Services.Implementation
                 insights.Add($"Amazing! You've maintained a {longestStreak}-day streak with '{habitWithStreak.Habit.Title}'!");
             }
 
-            // Overall completion rate
             var totalCompletions = habitStats.Sum(h => h.Completions);
             var totalScheduled = habitStats.Sum(h => h.ScheduledDays);
             var overallRate = totalScheduled > 0 ? (double)totalCompletions / totalScheduled * 100 : 0;
@@ -199,7 +189,6 @@ namespace HabitGoalTrackerApp.Services.Implementation
             else if (overallRate > 0)
                 summaryParts.Add($"You completed {overallRate:F0}% of your scheduled habits this week - there's room for improvement.");
 
-            // Day of week pattern
             var dayPattern = AnalyzeDayOfWeekPattern(habits, startDate, endDate);
             if (!string.IsNullOrEmpty(dayPattern))
                 insights.Add(dayPattern);
@@ -207,7 +196,7 @@ namespace HabitGoalTrackerApp.Services.Implementation
             return (insights, recommendations, string.Join(" ", summaryParts));
         }
 
-        private (List<string> Insights, List<string> Recommendations, string Summary) AnalyzeGoals(
+        private static (List<string> Insights, List<string> Recommendations, string Summary) AnalyzeGoals(
             List<Goal> goals, DateTime startDate, DateTime endDate)
         {
             var insights = new List<string>();
@@ -217,7 +206,7 @@ namespace HabitGoalTrackerApp.Services.Implementation
             foreach (var goal in goals)
             {
                 var progressThisWeek = goal.ProgressEntries
-                    .Where(p => p.CreatedAt.Date >= startDate && p.CreatedAt.Date <= endDate)
+                    .Where(p => p.CreatedAt.Date >= startDate.Date && p.CreatedAt.Date <= endDate.Date)
                     .Sum(p => p.Value);
 
                 var progressPercent = goal.ProgressPercentage;
@@ -241,7 +230,7 @@ namespace HabitGoalTrackerApp.Services.Implementation
 
                 if (goal.IsOverdue)
                 {
-                    insights.Add($"⚠️ '{goal.Title}' is past its target date - consider adjusting the deadline.");
+                    insights.Add($"'{goal.Title}' is past its target date - consider adjusting the deadline.");
                     recommendations.Add($"Review and update the target date for '{goal.Title}' to keep it realistic.");
                 }
                 else if (daysRemaining > 0 && daysRemaining <= 7)
@@ -259,7 +248,7 @@ namespace HabitGoalTrackerApp.Services.Implementation
             return (insights, recommendations, string.Join(" ", summaryParts));
         }
 
-        private (List<string> Insights, List<string> Recommendations, string Summary) AnalyzeJournal(
+        private static (List<string> Insights, List<string> Recommendations, string Summary) AnalyzeJournal(
             List<JournalEntry> journalEntries)
         {
             var insights = new List<string>();
@@ -268,7 +257,6 @@ namespace HabitGoalTrackerApp.Services.Implementation
 
             if (!journalEntries.Any()) return (insights, recommendations, "");
 
-            // Mood analysis
             var moodCounts = journalEntries.GroupBy(j => j.Mood)
                 .Select(g => new { Mood = g.Key, Count = g.Count(), Percentage = (double)g.Count() / journalEntries.Count * 100 })
                 .OrderByDescending(m => m.Count)
@@ -298,7 +286,6 @@ namespace HabitGoalTrackerApp.Services.Implementation
                 }
             }
 
-            // Consistency
             if (journalEntries.Count >= 5)
             {
                 insights.Add($"You've been journaling consistently with {journalEntries.Count} entries this week - great reflection practice!");
@@ -313,15 +300,13 @@ namespace HabitGoalTrackerApp.Services.Implementation
             return (insights, recommendations, string.Join(" ", summaryParts));
         }
 
-        private string AnalyzeHabitMoodCorrelation(
-            List<Habit> habits, 
-            List<JournalEntry> journalEntries, 
-            DateTime startDate, 
-            DateTime endDate)
+        private static string AnalyzeHabitMoodCorrelation(
+            List<Habit> habits,
+            List<JournalEntry> journalEntries,
+            DateTime startDate)
         {
-            // Simple correlation: days with more completed habits tend to have better moods
             var daysWithData = Enumerable.Range(0, 7)
-                .Select(i => startDate.AddDays(i))
+                .Select(i => startDate.AddDays(i).Date)
                 .Where(d => journalEntries.Any(j => j.CreatedAt.Date == d))
                 .Select(day =>
                 {
@@ -334,8 +319,7 @@ namespace HabitGoalTrackerApp.Services.Implementation
             if (daysWithData.Count < 3) return "";
 
             var positiveCorrelation = daysWithData
-                .Where(d => d.Completions >= habits.Count * 0.7 && d.Mood >= JournalMood.Happy)
-                .Count();
+                .Count(d => d.Completions >= habits.Count * 0.7 && d.Mood >= JournalMood.Happy);
 
             if (positiveCorrelation >= 2)
             {
@@ -345,16 +329,16 @@ namespace HabitGoalTrackerApp.Services.Implementation
             return "";
         }
 
-        private string AnalyzeDayOfWeekPattern(List<Habit> habits, DateTime startDate, DateTime endDate)
+        private static string AnalyzeDayOfWeekPattern(List<Habit> habits, DateTime startDate, DateTime endDate)
         {
             var dayCompletions = Enumerable.Range(0, 7)
-                .Select(i => startDate.AddDays(i))
+                .Select(i => startDate.AddDays(i).Date)
                 .GroupBy(d => d.DayOfWeek)
                 .Select(g => new
                 {
                     Day = g.Key,
-                    Completions = habits.Sum(h => h.Completions.Count(c => 
-                        c.CompletedDate.Date >= startDate && c.CompletedDate.Date <= endDate &&
+                    Completions = habits.Sum(h => h.Completions.Count(c =>
+                        c.CompletedDate.Date >= startDate.Date && c.CompletedDate.Date <= endDate.Date &&
                         c.CompletedDate.DayOfWeek == g.Key)),
                     Scheduled = habits.Sum(h => g.Count(d => h.IsScheduledForDate(d)))
                 })
@@ -375,9 +359,9 @@ namespace HabitGoalTrackerApp.Services.Implementation
             return "";
         }
 
-        private string GenerateEncouragement(
-            List<Habit> habits, 
-            List<Goal> goals, 
+        private static string GenerateEncouragement(
+            List<Habit> habits,
+            List<Goal> goals,
             List<JournalEntry> journalEntries)
         {
             var totalCompletions = habits.Sum(h => h.Completions.Count);
@@ -393,30 +377,5 @@ namespace HabitGoalTrackerApp.Services.Implementation
             else
                 return "You're on the right track. Consistency is key to long-term success!";
         }
-
-        private int CalculateStreak(Habit habit, DateTime endDate)
-        {
-            var completions = habit.Completions
-                .Select(c => c.CompletedDate.Date)
-                .OrderByDescending(d => d)
-                .ToList();
-
-            if (completions.Count == 0) return 0;
-
-            var streak = 0;
-            var currentDate = endDate;
-
-            if (completions.Contains(currentDate) || completions.Contains(currentDate.AddDays(-1)))
-            {
-                while (completions.Contains(currentDate))
-                {
-                    streak++;
-                    currentDate = currentDate.AddDays(-1);
-                }
-            }
-
-            return streak;
-        }
     }
 }
-

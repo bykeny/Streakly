@@ -1,4 +1,4 @@
-# Development docker-compose with Mailpit for email testing
+# Development docker-compose with PostgreSQL (pgvector) and Mailpit for email testing
 # Usage: docker compose -f docker-compose.dev.yml up --build
 
 services:
@@ -12,7 +12,7 @@ services:
       - "5032:8080"
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
-      - DATABASE_URL=Server=db;Database=HabitGoalTracker;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;
+      - DATABASE_URL=Host=db;Port=5432;Database=streakly;Username=streakly;Password=${POSTGRES_PASSWORD:-streakly_dev_pass}
       # Mailpit SMTP settings (no auth required)
       - EmailSettings__SmtpHost=mailpit
       - EmailSettings__SmtpPort=1025
@@ -30,21 +30,22 @@ services:
         condition: service_started
 
   db:
-    image: mcr.microsoft.com/mssql/server:2022-latest
-    container_name: habitgoal-sql
+    image: pgvector/pgvector:pg17
+    container_name: habitgoal-postgres
     environment:
-      - ACCEPT_EULA=Y
-      - MSSQL_SA_PASSWORD=${MSSQL_SA_PASSWORD}
+      - POSTGRES_DB=streakly
+      - POSTGRES_USER=streakly
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-streakly_dev_pass}
     ports:
-      - "1433:1433"
+      - "5432:5432"
     volumes:
-      - sqlserver_data:/var/opt/mssql
+      - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "${MSSQL_SA_PASSWORD}" -C -Q "SELECT 1" || exit 1
+      test: ["CMD-SHELL", "pg_isready -U streakly -d streakly"]
       interval: 10s
       timeout: 5s
       retries: 10
-      start_period: 30s
+      start_period: 15s
 
   mailpit:
     image: axllent/mailpit
@@ -57,5 +58,5 @@ services:
       - MP_SMTP_AUTH_ALLOW_INSECURE=true
 
 volumes:
-  sqlserver_data:
+  postgres_data:
   profile_images:

@@ -127,8 +127,8 @@
                         <div class="heatmap-months-container">
                             @{
                                 var currentDate = startDate;
-                                var weeks = new List<List<HabitGoalTrackerApp.Models.ViewModels.CalendarHeatmapData>>();
-                                var currentWeek = new List<HabitGoalTrackerApp.Models.ViewModels.CalendarHeatmapData>();
+                                var weeks = new List<List<HabitGoalTrackerApp.Models.ViewModels.CalendarHeatmapData?>>();
+                                var currentWeek = new List<HabitGoalTrackerApp.Models.ViewModels.CalendarHeatmapData?>();
 
                                 // Pad start
                                 var startDayOfWeek = (int)currentDate.DayOfWeek;
@@ -148,7 +148,7 @@
                                     if (currentWeek.Count == 7)
                                     {
                                         weeks.Add(currentWeek);
-                                        currentWeek = new List<HabitGoalTrackerApp.Models.ViewModels.CalendarHeatmapData>();
+                                        currentWeek = new List<HabitGoalTrackerApp.Models.ViewModels.CalendarHeatmapData?>();
                                     }
                                     currentDate = currentDate.AddDays(1);
                                 }

@@ -43,7 +43,7 @@
                 </svg>
             </div>
             <div class="stats-content">
-                <h3 class="stats-number">@Model.CompletedTodayCount</h3>
+                <h3 class="stats-number" id="completedTodayCount">@Model.CompletedTodayCount</h3>
                 <p class="stats-label">Completed Today</p>
             </div>
         </div>
@@ -385,27 +385,32 @@
 @section Scripts {
     <script>
         $(document).ready(function() {
-            $('.habit-item form').on('submit', function(e) {
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
+
+            $(document).on('submit', '.habit-item form', function(e) {
                 e.preventDefault();
 
                 var form = $(this);
                 var habitItem = form.closest('.habit-item');
                 var button = form.find('button');
                 var originalText = button.html();
+                var habitId = form.find('input[name=id]').val();
+                var habitDate = form.find('input[name=date]').val();
 
-                // Disable button and show loading
                 button.prop('disabled', true);
                 button.html('<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Loading...');
 
                 $.ajax({
                     url: form.attr('action'),
                     type: 'POST',
+                    headers: { 'RequestVerificationToken': csrfToken },
                     data: form.serialize(),
                     success: function(response) {
                         if (response.success) {
-                            // Update the UI based on completion status
+                            var countEl = document.getElementById('completedTodayCount');
+                            var currentCount = parseInt(countEl?.textContent || '0', 10);
+
                             if (response.completed) {
-                                // Mark as completed
                                 habitItem.addClass('completed');
                                 habitItem.find('.habit-status').html(`
                                     <span class="badge bg-success">
@@ -415,13 +420,13 @@
                                         Completed
                                     </span>
                                 `);
+                                if (countEl) countEl.textContent = currentCount + 1;
                             } else {
-                                // Mark as not completed
                                 habitItem.removeClass('completed');
                                 habitItem.find('.habit-status').html(`
                                     <form action="/habits/toggle-completion" method="post" class="d-inline">
-                                        <input type="hidden" name="id" value="${form.find('input[name=id]').val()}" />
-                                        <input type="hidden" name="date" value="${form.find('input[name=date]').val()}" />
+                                        <input type="hidden" name="id" value="${habitId}" />
+                                        <input type="hidden" name="date" value="${habitDate}" />
                                         <button type="submit" class="btn btn-sm btn-outline-primary">
                                             <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="me-1">
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
@@ -430,10 +435,9 @@
                                         </button>
                                     </form>
                                 `);
+                                if (countEl) countEl.textContent = Math.max(0, currentCount - 1);
                             }
 
-                            // Update stats cards (you might need to reload the page or update via AJAX)
-                            // For now, we'll just show a success message
                             toastr.success('Habit updated successfully!');
                         } else {
                             toastr.error('Failed to update habit. Please try again.');
@@ -443,7 +447,6 @@
                         toastr.error('An error occurred. Please try again.');
                     },
                     complete: function() {
-                        // Re-enable button and restore original text
                         button.prop('disabled', false);
                         button.html(originalText);
                     }

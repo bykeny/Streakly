@@ -52,11 +52,18 @@ namespace HabitGoalTrackerApp.Services.Implementation
                 TargetValue = model.TargetValue,
                 CurrentValue = model.CurrentValue,
                 Unit = model.Unit,
-                TargetDate = model.TargetDate,
+                TargetDate = model.TargetDate.HasValue
+                    ? StreakCalculator.NormalizeUtcDate(model.TargetDate.Value)
+                    : null,
                 Category = model.Category,
                 UserId = userId,
                 CreatedAt = DateTime.UtcNow
             };
+
+            if (goal.CurrentValue >= goal.TargetValue)
+            {
+                goal.CompletedAt = DateTime.UtcNow;
+            }
 
             _context.Goals.Add(goal);
             await _context.SaveChangesAsync();
@@ -96,7 +103,7 @@ namespace HabitGoalTrackerApp.Services.Implementation
 
             if (progress.Goal.CurrentValue < progress.Goal.TargetValue)
             {
-                progress.Goal.CompletedAt = null; // Reset completion if current value drops below target
+                progress.Goal.CompletedAt = null;
             }
 
             _context.GoalProgresses.Remove(progress);
@@ -161,7 +168,7 @@ namespace HabitGoalTrackerApp.Services.Implementation
                 return new GoalStatistics
                 {
                     TotalProgressEntries = 0,
-                    DaysSinceLastProgress = (DateTime.UtcNow - goal.CreatedAt).Days
+                    DaysSinceLastProgress = Math.Max(0, (DateTime.UtcNow - goal.CreatedAt).Days)
                 };
             }
 
@@ -169,20 +176,24 @@ namespace HabitGoalTrackerApp.Services.Implementation
             var averagePerDay = goal.CurrentValue / daysSinceCreation;
 
             var lastProgress = progressEntries.Last();
-            var daysSinceLastProgress = (DateTime.UtcNow - lastProgress.CreatedAt).Days;
+            var daysSinceLastProgress = Math.Max(0, (DateTime.UtcNow - lastProgress.CreatedAt).Days);
+
+            var remainingDays = goal.TargetDate.HasValue
+                ? Math.Max(0, (goal.TargetDate.Value.Date - DateTime.UtcNow.Date).Days)
+                : 30;
 
             DateTime? projectedDate = null;
             if (averagePerDay > 0 && !goal.IsCompleted)
             {
                 var remainingValue = goal.TargetValue - goal.CurrentValue;
                 var daysToComplete = (int)Math.Ceiling((double)(remainingValue / averagePerDay));
-                projectedDate = DateTime.Today.AddDays(daysToComplete);
+                projectedDate = DateTime.UtcNow.Date.AddDays(daysToComplete);
             }
 
             return new GoalStatistics
             {
                 AverageProgressPerDay = Math.Round(averagePerDay, 2),
-                ProjectedCompletionValue = goal.CurrentValue + (averagePerDay * (goal.TargetDate?.Subtract(DateTime.Today).Days ?? 30)),
+                ProjectedCompletionValue = Math.Round(goal.CurrentValue + (averagePerDay * remainingDays), 2),
                 ProjectedCompletionDate = projectedDate,
                 TotalProgressEntries = progressEntries.Count,
                 LargestSingleProgress = progressEntries.Max(p => p.Value),
@@ -212,8 +223,19 @@ namespace HabitGoalTrackerApp.Services.Implementation
             goal.Description = model.Description;
             goal.TargetValue = model.TargetValue;
             goal.Unit = model.Unit;
-            goal.TargetDate = model.TargetDate;
+            goal.TargetDate = model.TargetDate.HasValue
+                ? StreakCalculator.NormalizeUtcDate(model.TargetDate.Value)
+                : null;
             goal.Category = model.Category;
+
+            if (goal.CurrentValue >= goal.TargetValue && goal.CompletedAt == null)
+            {
+                goal.CompletedAt = DateTime.UtcNow;
+            }
+            else if (goal.CurrentValue < goal.TargetValue)
+            {
+                goal.CompletedAt = null;
+            }
 
             await _context.SaveChangesAsync();
             return true;

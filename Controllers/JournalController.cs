@@ -175,6 +175,7 @@ namespace HabitGoalTrackerApp.Controllers
         // POST: journal/toggle-favorite/5
         [Route("journal/toggle-favorite/{id}")]
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> ToggleFavorite(int id)
         {
             var userId = _userManager.GetUserId(User)!;

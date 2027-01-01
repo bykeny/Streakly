@@ -10,21 +10,26 @@ namespace HabitGoalTrackerApp.Services.Implementation
     {
         private readonly ApplicationDbContext _context;
         private readonly IGoalService _goalService;
-        public HabitService(ApplicationDbContext dbContext, IGoalService goalService)
+        private readonly ILogger<HabitService> _logger;
+        private readonly TimeProvider _timeProvider;
+
+        public HabitService(
+            ApplicationDbContext dbContext,
+            IGoalService goalService,
+            ILogger<HabitService> logger,
+            TimeProvider timeProvider)
         {
             _context = dbContext ?? throw new ArgumentNullException(nameof(dbContext));
-            _goalService = goalService;
+            _goalService = goalService ?? throw new ArgumentNullException(nameof(goalService));
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+            _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         }
+
         public async Task<Habit> CreateHabitAsync(CreateHabitViewModel model, string userId)
         {
-            Console.WriteLine($"Creating habit with RepeatType: {model.RepeatType}");
-            Console.WriteLine($"Custom days count: {model.CustomDays.Count}");
-
             var customDaysJson = model.RepeatType == RepeatType.Custom && model.CustomDays.Any()
-                ? System.Text.Json.JsonSerializer.Serialize(model.CustomDays.ToArray())
+                ? System.Text.Json.JsonSerializer.Serialize(model.CustomDays.Distinct().OrderBy(d => d).ToArray())
                 : null;
-
-            Console.WriteLine($"Custom days JSON: {customDaysJson}");
 
             var habit = new Habit
             {
@@ -35,14 +40,14 @@ namespace HabitGoalTrackerApp.Services.Implementation
                 RepeatType = model.RepeatType,
                 CustomDays = customDaysJson,
                 UserId = userId,
-                CreatedAt = DateTime.UtcNow,
+                CreatedAt = _timeProvider.GetUtcNow().UtcDateTime,
                 IsActive = true
             };
 
             _context.Habits.Add(habit);
             await _context.SaveChangesAsync();
 
-            Console.WriteLine($"Habit saved with RepeatType: {habit.RepeatType}, CustomDays: {habit.CustomDays}");
+            _logger.LogInformation("Created habit {HabitId} ({RepeatType}) for user {UserId}", habit.Id, habit.RepeatType, userId);
 
             return habit;
         }
@@ -62,24 +67,40 @@ namespace HabitGoalTrackerApp.Services.Implementation
 
         public async Task<DashboardViewModel> GetDashboardDataAsync(string userId)
         {
-            var habits = await GetUserHabitsAsync(userId);
-            var habitsList = new List<HabitListViewModel>();
+            var today = StreakCalculator.GetUserLocalToday(_timeProvider);
+            var habits = (await GetUserHabitsAsync(userId)).ToList();
+            var activeHabits = habits.Where(h => h.IsActive).ToList();
+            var habitsList = new List<HabitListViewModel>(activeHabits.Count);
 
-            foreach (var habit in habits.Where(h => h.IsActive))
+            var totalScheduledDays = 0;
+            var totalCompletedDays = 0;
+
+            foreach (var habit in activeHabits)
             {
-                var isScheduledToday = habit.IsScheduledForDate(DateTime.Today);
-                var isCompletedToday = await IsHabitCompletedTodayAsync(habit.Id);
-                var streak = await GetHabitStreakAsync(habit.Id);
+                var completedDates = habit.Completions
+                    .Select(c => c.CompletedDate.Date)
+                    .ToHashSet();
 
-                // Get last 7 days completion status (only for scheduled days)
-                var last7Days = new List<bool>();
+                var isScheduledToday = habit.IsScheduledForDate(today);
+                var isCompletedToday = completedDates.Contains(today);
+                var streak = StreakCalculator.CalculateHabitStreak(habit, today);
+
+                var last7Days = new List<bool>(7);
                 for (int i = 6; i >= 0; i--)
                 {
-                    var date = DateTime.Today.AddDays(-i);
+                    var date = today.AddDays(-i);
                     var wasScheduled = habit.IsScheduledForDate(date);
-                    var wasCompleted = habit.Completions.Any(c => c.CompletedDate.Date == date);
+                    var wasCompleted = completedDates.Contains(date);
 
-                    // Show as completed if it was completed OR if it wasn't scheduled for that day
+                    if (wasScheduled)
+                    {
+                        totalScheduledDays++;
+                        if (wasCompleted)
+                        {
+                            totalCompletedDays++;
+                        }
+                    }
+
                     last7Days.Add(wasCompleted || !wasScheduled);
                 }
 
@@ -100,35 +121,10 @@ namespace HabitGoalTrackerApp.Services.Implementation
                 });
             }
 
-            // Only count habits that are scheduled for today in completion stats
-            var scheduledTodayCount = habitsList.Count(h => h.IsScheduledToday);
             var completedTodayCount = habitsList.Count(h => h.IsScheduledToday && h.IsCompletedToday);
-            var longestStreak = habitsList.Any() ? habitsList.Max(h => h.CurrentStreak) : 0;
-
-            // Calculate weekly completion rate (only for scheduled days)
-            var totalScheduledDays = 0;
-            var totalCompletedDays = 0;
-
-            foreach (var habit in habitsList)
-            {
-                for (int i = 6; i >= 0; i--)
-                {
-                    var date = DateTime.Today.AddDays(-i);
-                    var wasScheduled = habits.First(h => h.Id == habit.Id).IsScheduledForDate(date);
-                    if (wasScheduled)
-                    {
-                        totalScheduledDays++;
-                        if (habits.First(h => h.Id == habit.Id).Completions.Any(c => c.CompletedDate.Date == date))
-                        {
-                            totalCompletedDays++;
-                        }
-                    }
-                }
-            }
-
+            var longestStreak = habitsList.Count > 0 ? habitsList.Max(h => h.CurrentStreak) : 0;
             var weeklyRate = totalScheduledDays > 0 ? (double)totalCompletedDays / totalScheduledDays * 100 : 0;
 
-            //var goalService = new GoalService(_context);
             var activeGoals = await _goalService.GetActiveGoalsSummaryAsync(userId);
 
             return new DashboardViewModel
@@ -139,7 +135,6 @@ namespace HabitGoalTrackerApp.Services.Implementation
                 CurrentLongestStreak = longestStreak,
                 WeeklyCompletionRate = Math.Round(weeklyRate, 1),
                 TodaysHabits = habitsList.Where(h => h.IsScheduledToday).Take(5).ToList(),
-                //ActiveGoals = activeGoals.ToList()
                 ActiveGoals = activeGoals.ToList()
             };
         }
@@ -153,50 +148,30 @@ namespace HabitGoalTrackerApp.Services.Implementation
 
         public async Task<IEnumerable<HabitCompletion>> GetHabitCompletionsAsync(int habitId, DateTime startDate, DateTime endDate)
         {
+            var start = StreakCalculator.NormalizeUtcDate(startDate);
+            var endExclusive = StreakCalculator.NormalizeUtcDate(endDate).AddDays(1);
+
             return await _context.HabitCompletions
-                .Where(hc => hc.HabitId == habitId && 
-                            hc.CompletedDate.Date >= startDate.Date && 
-                            hc.CompletedDate.Date <= endDate.Date)
-                .OrderBy(hc => hc.CompletedDate).
-                ToListAsync();
+                .Where(hc => hc.HabitId == habitId &&
+                             hc.CompletedDate >= start &&
+                             hc.CompletedDate < endExclusive)
+                .OrderBy(hc => hc.CompletedDate)
+                .ToListAsync();
         }
 
         public async Task<int> GetHabitStreakAsync(int habitId)
         {
-            var completions = await _context.HabitCompletions
-                .Where(hc => hc.HabitId == habitId)
-                .Select(hc => hc.CompletedDate.Date)
-                .OrderByDescending(d => d)
-                .ToListAsync();
+            var habit = await _context.Habits
+                .Include(h => h.Completions)
+                .FirstOrDefaultAsync(h => h.Id == habitId);
 
-            if (completions.Count == 0) return 0;
-
-            var streak = 0;
-            var currentDate = DateTime.Today;
-
-            // check if completed today or yesterday
-            if (completions.Contains(currentDate))
+            if (habit == null)
             {
-                streak = 1;
-                currentDate = currentDate.AddDays(-1);
-            }
-            else if (completions.Contains(currentDate.AddDays(-1)))
-            {
-                streak = 1;
-                currentDate = currentDate.AddDays(-2);
-            }
-            else
-            {
-                return 0; // not completed today or yesterday
+                return 0;
             }
 
-            while (completions.Contains(currentDate))
-            {
-                streak++;
-                currentDate = currentDate.AddDays(-1);
-            }
-
-            return streak;
+            var today = StreakCalculator.GetUserLocalToday(_timeProvider);
+            return StreakCalculator.CalculateHabitStreak(habit, today);
         }
 
         public async Task<IEnumerable<Habit>> GetUserHabitsAsync(string userId)
@@ -216,18 +191,25 @@ namespace HabitGoalTrackerApp.Services.Implementation
                 return false;
             }
 
-            var completionDate = date ?? DateTime.UtcNow.Date;
+            var today = StreakCalculator.GetUserLocalToday(_timeProvider);
+            var completionDate = date.HasValue ? StreakCalculator.NormalizeUtcDate(date.Value) : today;
+            var nextDay = completionDate.AddDays(1);
 
             var existingCompletion = await _context.HabitCompletions
-                .FirstOrDefaultAsync(hc => hc.HabitId == habitId && hc.CompletedDate.Date == completionDate);
+                .FirstOrDefaultAsync(hc => hc.HabitId == habitId &&
+                                           hc.CompletedDate >= completionDate &&
+                                           hc.CompletedDate < nextDay);
 
-            if (existingCompletion != null) return true; // Already marked as complete
+            if (existingCompletion != null)
+            {
+                return true;
+            }
 
             var completion = new HabitCompletion
             {
                 HabitId = habitId,
                 CompletedDate = completionDate,
-                CreatedAt = DateTime.UtcNow,
+                CreatedAt = _timeProvider.GetUtcNow().UtcDateTime,
             };
 
             _context.HabitCompletions.Add(completion);
@@ -240,15 +222,22 @@ namespace HabitGoalTrackerApp.Services.Implementation
             var habit = await GetHabitByIdAsync(habitId, userId);
             if (habit == null)
             {
-                return await Task.FromResult(false);
+                return false;
             }
 
-            var completionDate = date?.Date ?? DateTime.Today;
+            var today = StreakCalculator.GetUserLocalToday(_timeProvider);
+            var completionDate = date.HasValue ? StreakCalculator.NormalizeUtcDate(date.Value) : today;
+            var nextDay = completionDate.AddDays(1);
 
             var completion = await _context.HabitCompletions
-                .FirstOrDefaultAsync(hc => hc.HabitId == habitId && hc.CompletedDate.Date == completionDate);
+                .FirstOrDefaultAsync(hc => hc.HabitId == habitId &&
+                                           hc.CompletedDate >= completionDate &&
+                                           hc.CompletedDate < nextDay);
 
-            if (completion == null) return true; // Not marked as complete
+            if (completion == null)
+            {
+                return true;
+            }
 
             _context.HabitCompletions.Remove(completion);
             await _context.SaveChangesAsync();
@@ -260,14 +249,9 @@ namespace HabitGoalTrackerApp.Services.Implementation
             var habit = await GetHabitByIdAsync(id, userId);
             if (habit == null) return false;
 
-            Console.WriteLine($"Updating habit with RepeatType: {model.RepeatType}");
-            Console.WriteLine($"Custom days count: {model.CustomDays.Count}");
-
             var customDaysJson = model.RepeatType == RepeatType.Custom && model.CustomDays.Any()
-                ? System.Text.Json.JsonSerializer.Serialize(model.CustomDays.ToArray())
+                ? System.Text.Json.JsonSerializer.Serialize(model.CustomDays.Distinct().OrderBy(d => d).ToArray())
                 : null;
-
-            Console.WriteLine($"CustomDays JSON: {customDaysJson}");
 
             habit.Title = model.Title;
             habit.Description = model.Description;
@@ -279,15 +263,35 @@ namespace HabitGoalTrackerApp.Services.Implementation
 
             await _context.SaveChangesAsync();
 
-            Console.WriteLine($"Updated habit with RepeatType: {habit.RepeatType}, CustomDays: {habit.CustomDays}");
+            _logger.LogInformation("Updated habit {HabitId} ({RepeatType}) for user {UserId}", habit.Id, habit.RepeatType, userId);
 
+            return true;
+        }
+
+        public async Task<bool> ToggleHabitStatusAsync(int id, bool isActive, string userId)
+        {
+            var habit = await GetHabitByIdAsync(id, userId);
+            if (habit == null)
+            {
+                return false;
+            }
+
+            habit.IsActive = isActive;
+            await _context.SaveChangesAsync();
+
+            _logger.LogInformation("Toggled habit {HabitId} status to {IsActive} for user {UserId}", id, isActive, userId);
             return true;
         }
 
         public async Task<bool> IsHabitCompletedTodayAsync(int habitId)
         {
+            var today = StreakCalculator.GetUserLocalToday(_timeProvider);
+            var tomorrow = today.AddDays(1);
+
             return await _context.HabitCompletions
-                .AnyAsync(hc => hc.HabitId == habitId && hc.CompletedDate.Date == DateTime.Today);
+                .AnyAsync(hc => hc.HabitId == habitId &&
+                                hc.CompletedDate >= today &&
+                                hc.CompletedDate < tomorrow);
         }
     }
 }

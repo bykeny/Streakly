@@ -105,6 +105,50 @@
                     </div>
                 </div>
             </div>
+
+            <div class="card mb-4">
+                <div class="card-header">
+                    <h5 class="card-title mb-0">Preferences &amp; Notifications</h5>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label asp-for="TimeZone" class="form-label"></label>
+                            <select asp-for="TimeZone" class="form-select">
+                                <option value="">UTC (Default)</option>
+                                @foreach (var tz in TimeZoneInfo.GetSystemTimeZones())
+                                {
+                                    <option value="@tz.Id">@tz.DisplayName</option>
+                                }
+                            </select>
+                            <span asp-validation-for="TimeZone" class="text-danger"></span>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label asp-for="DateFormat" class="form-label"></label>
+                            <select asp-for="DateFormat" class="form-select">
+                                <option value="MM/dd/yyyy">MM/dd/yyyy</option>
+                                <option value="dd/MM/yyyy">dd/MM/yyyy</option>
+                                <option value="yyyy-MM-dd">yyyy-MM-dd</option>
+                            </select>
+                            <span asp-validation-for="DateFormat" class="text-danger"></span>
+                        </div>
+                        <div class="col-12">
+                            <div class="form-check form-switch mb-2">
+                                <input asp-for="EmailNotifications" class="form-check-input" type="checkbox" />
+                                <label asp-for="EmailNotifications" class="form-check-label"></label>
+                            </div>
+                            <div class="form-check form-switch mb-2">
+                                <input asp-for="DailyReminders" class="form-check-input" type="checkbox" />
+                                <label asp-for="DailyReminders" class="form-check-label"></label>
+                            </div>
+                            <div class="form-check form-switch">
+                                <input asp-for="WeeklyReports" class="form-check-input" type="checkbox" />
+                                <label asp-for="WeeklyReports" class="form-check-label"></label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
 

@@ -245,7 +245,7 @@ else
                 fetch('/habits/toggle-completion', {
                     method: 'POST',
                     headers: {
-                        'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]')?.value || ''
+                        'RequestVerificationToken': document.querySelector('meta[name="csrf-token"]')?.content || ''
                     },
                     body: formData
                 })
