@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using HabitGoalTrackerApp.Data;
 using HabitGoalTrackerApp.Models;
 using HabitGoalTrackerApp.Services.Implementation;
@@ -10,6 +11,10 @@ namespace HabitGoalTrackerApp.Services.ML;
 
 public class HabitRiskPredictionService : IHabitRiskPredictionService
 {
+    private static readonly Meter DomainMeter = new("Streakly.Metrics");
+    private static readonly Counter<long> PredictionsCounter = DomainMeter.CreateCounter<long>(
+        "streakly.ml.predictions", description: "Number of ML.NET habit skip-risk predictions generated.");
+
     private const int MinPersonalizedSamples = 20;
     private const int FastTreeSampleThreshold = 40;
     private const int MinClassCount = 3;
@@ -126,6 +131,7 @@ public class HabitRiskPredictionService : IHabitRiskPredictionService
         }
 
         var report = new HabitRiskReport(predictions, telemetry);
+        PredictionsCounter.Add(predictions.Count);
         _cache.Set(cacheKey, report, TimeSpan.FromMinutes(5));
 
         return report;

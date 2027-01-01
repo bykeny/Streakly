@@ -59,6 +59,7 @@ jobs:
         env:
           TF_VAR_smtp_username: ${{ secrets.SMTP_USERNAME || 'placeholder@example.com' }}
           TF_VAR_smtp_password: ${{ secrets.SMTP_PASSWORD || 'placeholder-password' }}
+          TF_VAR_postgres_admin_password: ${{ secrets.POSTGRES_ADMIN_PASSWORD || 'PlaceholderPass!123' }}
 
       - name: Upload Plan
         uses: actions/upload-artifact@v4

@@ -10,13 +10,14 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
-# Copy project file and restore dependencies
+# Copy project files and restore dependencies
 COPY HabitGoalTrackerApp.csproj ./
-RUN dotnet restore
+COPY Streakly.ServiceDefaults/Streakly.ServiceDefaults.csproj ./Streakly.ServiceDefaults/
+RUN dotnet restore HabitGoalTrackerApp.csproj
 
 # Copy the rest of the source and publish
 COPY . .
-RUN dotnet publish -c Release -o /app/publish --no-restore
+RUN dotnet publish HabitGoalTrackerApp.csproj -c Release -o /app/publish --no-restore
 
 # Runtime stage
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final

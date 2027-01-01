@@ -33,7 +33,7 @@ jobs:
         run: dotnet build --configuration Release --no-restore
 
       - name: Test
-        run: dotnet test --configuration Release --no-build --verbosity normal
+        run: dotnet test --configuration Release --no-build --filter "Category!=LiveAI&Category!=Docker" --verbosity normal
 
   docker_build_and_push:
     needs: build_and_test

@@ -1,4 +1,5 @@
-﻿using HabitGoalTrackerApp.Data;
+﻿using System.Diagnostics.Metrics;
+using HabitGoalTrackerApp.Data;
 using HabitGoalTrackerApp.Models;
 using HabitGoalTrackerApp.Models.ViewModels;
 using HabitGoalTrackerApp.Services.Interfaces;
@@ -10,6 +11,10 @@ namespace HabitGoalTrackerApp.Services.Implementation
 {
     public class HabitService : IHabitService
     {
+        private static readonly Meter DomainMeter = new("Streakly.Metrics");
+        private static readonly Counter<long> HabitsCompletedCounter = DomainMeter.CreateCounter<long>(
+            "streakly.habits.completed", description: "Number of habit completions logged.");
+
         private readonly ApplicationDbContext _context;
         private readonly IGoalService _goalService;
         private readonly ILogger<HabitService> _logger;
@@ -219,6 +224,7 @@ namespace HabitGoalTrackerApp.Services.Implementation
 
             _context.HabitCompletions.Add(completion);
             await _context.SaveChangesAsync();
+            HabitsCompletedCounter.Add(1);
             _cache.Remove(MlCacheKeys.HabitRisk(userId, today));
             return true;
         }

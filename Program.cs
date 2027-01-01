@@ -19,12 +19,15 @@ using Pgvector.EntityFrameworkCore;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddServiceDefaults();
 
 // Database configuration:
 // - If DATABASE_URL environment variable is set, use PostgreSQL with that connection string (key-value or URI)
+// - Else if Aspire injected ConnectionStrings:streakly, use PostgreSQL
 // - Otherwise, in Production environment, use in-memory database (for quick testing without PostgreSQL)
 // - In Development, use the connection string from appsettings.json
 var databaseUrl = Environment.GetEnvironmentVariable("DATABASE_URL");
+var aspireConn = builder.Configuration.GetConnectionString("streakly");
 var healthChecksBuilder = builder.Services.AddHealthChecks()
     .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"]);
 
@@ -32,6 +35,14 @@ if (!string.IsNullOrWhiteSpace(databaseUrl))
 {
     var normalized = PostgresConnectionStringHelper.Normalize(databaseUrl);
     Console.WriteLine("Using PostgreSQL database (DATABASE_URL provided)");
+    builder.Services.AddDbContext<ApplicationDbContext>(options =>
+        options.UseNpgsql(normalized, o => o.UseVector()));
+    healthChecksBuilder.AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
+}
+else if (!string.IsNullOrWhiteSpace(aspireConn))
+{
+    var normalized = PostgresConnectionStringHelper.Normalize(aspireConn);
+    Console.WriteLine("Using PostgreSQL database (Aspire ConnectionStrings:streakly)");
     builder.Services.AddDbContext<ApplicationDbContext>(options =>
         options.UseNpgsql(normalized, o => o.UseVector()));
     healthChecksBuilder.AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
