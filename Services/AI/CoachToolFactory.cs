@@ -75,13 +75,35 @@ public sealed class CoachToolFactory
                         "Analyzed ML.NET skip-risk scores",
                         $"AUC {report.Telemetry.Auc:F2} · {report.Predictions.Count} habits"));
 
+                    var ordered = report.Predictions
+                        .OrderByDescending(p => p.SkipRiskPercentage)
+                        .ToList();
+                    var highest = ordered.FirstOrDefault();
+
                     return JsonSerializer.Serialize(new
                     {
+                        note = "Predictions are sorted from HIGHEST skip risk to LOWEST. Higher skipRiskPercentage means MORE likely to skip. Low risk means strong consistency and low chance of skipping.",
+                        highestSkipRiskHabit = highest == null ? null : new
+                        {
+                            highest.HabitTitle,
+                            highest.SkipRiskPercentage,
+                            highest.RiskLevel,
+                            reason = highest.TopReason
+                        },
                         report.Telemetry.AlgorithmName,
                         report.Telemetry.Auc,
                         report.Telemetry.F1Score,
                         report.Telemetry.UsedFallbackBaseline,
-                        Predictions = report.Predictions
+                        Predictions = ordered.Select(p => new
+                        {
+                            p.HabitId,
+                            p.HabitTitle,
+                            riskLevel = p.RiskLevel,
+                            skipRiskPercentage = p.SkipRiskPercentage,
+                            isHighRisk = p.SkipRiskPercentage >= 55,
+                            riskExplanation = p.TopReason,
+                            p.IsFallbackBaseline
+                        })
                     });
                 },
                 name: "get_habit_risk_scores",

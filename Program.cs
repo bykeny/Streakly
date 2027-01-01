@@ -110,7 +110,16 @@ builder.Services.ConfigureApplicationCookie(options =>
 });
 
 builder.Services.AddControllersWithViews();
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer((document, context, ct) =>
+    {
+        document.Info.Title = "Streakly";
+        document.Info.Version = "v1";
+        document.Info.Description = "REST API for habits, measurable goals, ML.NET skip-risk & SSA forecasts, pgvector semantic journal search, and AI coaching.";
+        return Task.CompletedTask;
+    });
+});
 
 // Register Personal Access Token authentication scheme alongside Identity cookies
 builder.Services.AddAuthentication()
@@ -200,11 +209,8 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 
-// Serve dynamically uploaded files (e.g., profile images)
+// Serve static files directly from wwwroot (reliable in both Development and Production runs)
 app.UseStaticFiles();
-
-// Serve pre-built static assets with fingerprinting
-app.MapStaticAssets();
 
 app.MapHealthChecks("/health/live", new HealthCheckOptions
 {
@@ -218,15 +224,14 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
 
 app.MapControllerRoute(
     name: "default",
-    pattern: "{controller=Home}/{action=Index}/{id?}")
-    .WithStaticAssets();
+    pattern: "{controller=Home}/{action=Index}/{id?}");
 
 // Enable attribute routing
 app.MapControllers();
 
 // OpenAPI + Scalar interactive documentation + Minimal API v1
 app.MapOpenApi();
-app.MapScalarApiReference(options => options.WithTitle("Streakly API v1"));
+app.MapScalarApiReference(options => options.WithTitle("Streakly | v1"));
 app.MapStreaklyApiV1();
 
 // Streakly MCP Server endpoint (Streamable HTTP, PAT-authenticated)

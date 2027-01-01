@@ -39,16 +39,6 @@ namespace HabitGoalTrackerApp.Controllers
 
             try
             {
-                dashboardData.WeeklyInsights = await _insightsService.GetWeeklyInsightsAsync(userId);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error loading weekly insights for user {UserId}", userId);
-                dashboardData.WeeklyInsights = null;
-            }
-
-            try
-            {
                 var riskReport = await _riskPredictionService.GetTodayRiskReportAsync(userId);
                 dashboardData.MlTelemetry = riskReport.Telemetry;
 
@@ -71,13 +61,34 @@ namespace HabitGoalTrackerApp.Controllers
             return View(dashboardData);
         }
 
+        [Route("dashboard/insights-partial")]
+        [HttpGet]
+        public async Task<IActionResult> InsightsPartial(bool refresh = false)
+        {
+            var userId = _userManager.GetUserId(User)!;
+            try
+            {
+                var insights = await _insightsService.GetWeeklyInsightsAsync(userId, forceRefresh: refresh);
+                return PartialView("_WeeklyInsightsPartial", insights);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error loading weekly insights partial for user {UserId}", userId);
+                return PartialView("_WeeklyInsightsPartial", null);
+            }
+        }
+
         [Route("dashboard/refresh-insights")]
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> RefreshInsights()
         {
             var userId = _userManager.GetUserId(User)!;
-            await _insightsService.GetWeeklyInsightsAsync(userId, forceRefresh: true);
+            var insights = await _insightsService.GetWeeklyInsightsAsync(userId, forceRefresh: true);
+            if (Request.Headers.XRequestedWith == "XMLHttpRequest")
+            {
+                return PartialView("_WeeklyInsightsPartial", insights);
+            }
             return RedirectToAction(nameof(Index));
         }
     }

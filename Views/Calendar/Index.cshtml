@@ -4,17 +4,14 @@
     ViewData["Title"] = "Calendar View";
 }
 
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
     <div>
-        <h1 class="h2 mb-1">Calendar View</h1>
-        <p class="text-muted mb-0">Track your habits and goals over time</p>
+        <h1 class="h3 fw-bold mb-1">Calendar</h1>
+        <p class="small mb-0" style="color: var(--text-secondary);">See your habits and goal progress across the month.</p>
     </div>
-    <div class="d-flex gap-2">
-        <a asp-action="Heatmap" class="btn btn-outline-primary">
-            <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="me-2">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path>
-            </svg>
-            Heatmap View
+    <div class="d-flex flex-wrap gap-2">
+        <a asp-action="Heatmap" class="btn btn-outline-secondary">
+            <span>Yearly view</span>
         </a>
         <div class="btn-group">
             <button type="button" class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
@@ -580,21 +577,7 @@
         }
 
         function showToast(message, type) {
-            const toast = document.createElement('div');
-            toast.className = `alert alert-${type === 'success' ? 'success' : 'danger'} alert-dismissible fade show position-fixed`;
-            toast.style.cssText = 'top: 20px; right: 20px; z-index: 1050; min-width: 300px;';
-            toast.innerHTML = `
-                ${message}
-                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-            `;
-
-            document.body.appendChild(toast);
-
-            setTimeout(() => {
-                if (toast.parentNode) {
-                    toast.remove();
-                }
-            }, 3000);
+            window.StreaklyUI.showToast(message, type);
         }
 
         // Handle browser back/forward buttons
@@ -665,9 +648,9 @@
         }
 
         .calendar-day.today {
-            background-color: rgba(59, 130, 246, 0.1);
-            border-color: var(--primary-color);
-            box-shadow: inset 0 0 0 2px rgba(59, 130, 246, 0.2);
+            background-color: var(--brand-soft);
+            border-color: var(--brand);
+            box-shadow: inset 0 0 0 1px var(--brand-border);
         }
 
     .calendar-day-number {
@@ -777,33 +760,44 @@
         background-color: var(--bg-secondary) !important;
     }
 
-@*    @media (max-width: 768px) {
-        .calendar-day
-
-    {
-        min-height: 80px;
-        padding: 0.25rem;
-    }
-
-    .progress-ring {
-        width: 30px;
-        height: 30px;
-    }
-
-        .progress-ring::before {
-            width: 22px;
-            height: 22px;
+    @@media (max-width: 767.98px) {
+        .calendar-container {
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
         }
-
-    .progress-text {
-        font-size: 0.5rem;
+        .calendar-day-header {
+            padding: 0.45rem 0.2rem;
+            font-size: 0.72rem;
+        }
+        .calendar-day {
+            min-height: 66px;
+            padding: 0.3rem;
+        }
+        .calendar-day:hover {
+            transform: none;
+        }
+        .calendar-day-number {
+            font-size: 0.75rem;
+            margin-bottom: 0.15rem;
+        }
+        .progress-ring {
+            width: 28px;
+            height: 28px;
+        }
+        .progress-ring::before {
+            width: 20px;
+            height: 20px;
+        }
+        .progress-text {
+            font-size: 0.5rem;
+        }
+        .habit-dots {
+            display: none;
+        }
+        .goal-progress-indicator {
+            display: none;
+        }
     }
-
-    .calendar-day-number {
-        font-size: 0.75rem;
-    }
-
-    } *@
 </style>
 
 @functions {

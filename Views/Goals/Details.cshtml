@@ -4,24 +4,14 @@
     ViewData["Title"] = $"Details - {Model.Title}";
 }
 
-<div class="d-flex justify-content-between align-items-center mb-4">
-    <div>
-        <h1 class="h2 mb-1">@Model.Title</h1>
-        <p class="text-muted mb-0">Goal details and progress tracking</p>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div class="min-w-0">
+        <h1 class="h3 fw-bold mb-1">@Model.Title</h1>
+        <p class="small mb-0" style="color: var(--text-secondary);">Goal progress and completion estimate</p>
     </div>
-    <div class="d-flex gap-2">
-        <a asp-action="Edit" asp-route-id="@Model.Id" class="btn btn-outline-primary">
-            <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="me-2">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path>
-            </svg>
-            Edit
-        </a>
-        <a asp-action="Index" class="btn btn-secondary">
-            <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="me-2">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path>
-            </svg>
-            Back to Goals
-        </a>
+    <div class="d-flex flex-wrap gap-2">
+        <a asp-action="Edit" asp-route-id="@Model.Id" class="btn btn-outline-secondary">Edit</a>
+        <a asp-action="Index" class="btn btn-secondary">Back to goals</a>
     </div>
 </div>
 
@@ -216,48 +206,45 @@
             </div>
         </div>
 
-        <!-- ML.NET Forecast Card -->
+        <!-- Completion Forecast Card -->
         @if (Model.Forecast != null)
         {
-            var paceBadge = Model.Forecast.PaceStatus switch
+            var pacePill = Model.Forecast.PaceStatus switch
             {
-                "Completed" => "bg-success",
-                "On Track" => "bg-success",
-                "At Risk" => "bg-warning text-dark",
-                "Behind Schedule" => "bg-danger",
-                _ => "bg-secondary"
+                "Completed" => "pill-success",
+                "On Track" => "pill-success",
+                "At Risk" => "pill-warning",
+                "Behind Schedule" => "pill-danger",
+                _ => "pill-neutral"
             };
-            <div class="card mb-4">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    <h5 class="card-title mb-0">
-                        <i class="fa-solid fa-chart-line me-2"></i>ML.NET Forecast
-                    </h5>
-                    <span class="badge @paceBadge">@Model.Forecast.PaceStatus</span>
+            <div class="bento-card p-3 mb-4">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <h5 class="bento-card-title mb-0">Completion forecast</h5>
+                    <span class="pill @pacePill">@Model.Forecast.PaceStatus</span>
                 </div>
-                <div class="card-body">
-                    <div class="mb-2">
-                        <span class="badge bg-light text-dark border">@Model.Forecast.Method</span>
+                <div class="small mb-2" style="color: var(--text-muted);">Estimated from your recent pace</div>
+                <p class="small mb-3" style="color: var(--text-secondary);">@Model.Forecast.Summary</p>
+                <div style="height: 195px; position: relative;" class="mb-3">
+                    <canvas id="goalForecastChart" aria-label="Goal progress and completion forecast chart"></canvas>
+                </div>
+                @if (Model.Forecast.ProjectedCompletionDate.HasValue && !Model.IsCompleted)
+                {
+                    <div class="d-flex justify-content-between small mb-2">
+                        <span style="color: var(--text-muted);">Estimated finish</span>
+                        <span class="fw-semibold tabular-nums">@Model.Forecast.ProjectedCompletionDate.Value.ToString("MMM dd, yyyy")</span>
                     </div>
-                    <p class="small text-muted mb-3">@Model.Forecast.Summary</p>
-                    @if (Model.Forecast.ProjectedCompletionDate.HasValue && !Model.IsCompleted)
+                    @if (Model.Forecast.OptimisticCompletionDate.HasValue && Model.Forecast.PessimisticCompletionDate.HasValue)
                     {
                         <div class="d-flex justify-content-between small mb-2">
-                            <span class="text-muted">Projected Completion</span>
-                            <span class="fw-semibold">@Model.Forecast.ProjectedCompletionDate.Value.ToString("MMM dd, yyyy")</span>
-                        </div>
-                        @if (Model.Forecast.OptimisticCompletionDate.HasValue && Model.Forecast.PessimisticCompletionDate.HasValue)
-                        {
-                            <div class="d-flex justify-content-between small mb-2">
-                                <span class="text-muted">80% Confidence Window</span>
-                                <span class="fw-semibold">@Model.Forecast.OptimisticCompletionDate.Value.ToString("MMM dd") – @Model.Forecast.PessimisticCompletionDate.Value.ToString("MMM dd")</span>
-                            </div>
-                        }
-                        <div class="d-flex justify-content-between small">
-                            <span class="text-muted">Predicted Daily Pace</span>
-                            <span class="fw-semibold">@Model.Forecast.PredictedDailyVelocity @Model.Unit/day</span>
+                            <span style="color: var(--text-muted);">Likely range</span>
+                            <span class="fw-semibold tabular-nums">@Model.Forecast.OptimisticCompletionDate.Value.ToString("MMM dd") – @Model.Forecast.PessimisticCompletionDate.Value.ToString("MMM dd")</span>
                         </div>
                     }
-                </div>
+                    <div class="d-flex justify-content-between small">
+                        <span style="color: var(--text-muted);">Current daily pace</span>
+                        <span class="fw-semibold tabular-nums">@Model.Forecast.PredictedDailyVelocity @Model.Unit/day</span>
+                    </div>
+                }
             </div>
         }
 
@@ -338,71 +325,8 @@
     </div>
 </div>
 
+@section Scripts {
 <script>
-    //// Old version
-    // document.addEventListener('DOMContentLoaded', function() {
-    //     document.querySelectorAll('.delete-progress').forEach(button => {
-    //         button.addEventListener('click', function() {
-    //             const progressId = this.dataset.progressId;
-
-    //             if (!confirm('Are you sure you want to delete this progress entry?')) {
-    //                 return;
-    //             }
-
-    //             fetch(`/Goals/DeleteProgress/${progressId}`, {
-    //                 method: 'POST',
-    //                 headers: {
-    //                     'Content-Type': 'application/json',
-    //                     'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]')?.value || ''
-    //                 }
-    //             })
-    //             fetch(`/Goals/DeleteProgress/${progressId}`, {
-    //                 method: 'POST',
-    //                 headers: {
-    //                     'Content-Type': 'application/json',
-    //                     'X-Requested-With': 'XMLHttpRequest'
-    //                 },
-    //                 body: JSON.stringify({
-    //                     __RequestVerificationToken: document.querySelector('input[name="__RequestVerificationToken"]')?.value
-    //                 })
-    //             })
-    //             .then(response => response.json())
-    //             .then(data => {
-    //                 if (data.success) {
-    //                     showToast(data.message, 'success');
-    //                     setTimeout(() => {
-    //                         location.reload();
-    //                     }, 1000);
-    //                 } else {
-    //                     showToast(data.message, 'error');
-    //                 }
-    //             })
-    //             .catch(error => {
-    //                 console.error('Error:', error);
-    //                 showToast('An error occurred. Please try again.', 'error');
-    //             });
-    //         });
-    //     });
-
-    //     function showToast(message, type) {
-    //         const toast = document.createElement('div');
-    //         toast.className = `alert alert-${type === 'success' ? 'success' : 'danger'} alert-dismissible fade show position-fixed`;
-    //         toast.style.cssText = 'top: 20px; right: 20px; z-index: 1050; min-width: 300px;';
-    //         toast.innerHTML = `
-    //             ${message}
-    //             <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-    //         `;
-
-    //         document.body.appendChild(toast);
-
-    //         setTimeout(() => {
-    //             if (toast.parentNode) {
-    //                 toast.remove();
-    //             }
-    //         }, 3000);
-    //     }
-    // });
-
         document.addEventListener('DOMContentLoaded', function() {
         // Delete progress functionality with form submission
         document.querySelectorAll('.delete-progress').forEach(button => {
@@ -502,80 +426,143 @@
             submitBtn.disabled = false;
         }
     });
+
+    (function renderForecastChart() {
+        const canvas = document.getElementById('goalForecastChart');
+        if (!canvas || typeof Chart === 'undefined') return;
+        const rawActual = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(
+            Model.ProgressEntries.OrderBy(e => e.CreatedAt).Select(e => new {
+                date = e.CreatedAt.ToString("MMM dd"),
+                iso = e.CreatedAt.ToString("yyyy-MM-dd"),
+                val = (double)e.RunningTotal
+            }).ToList()
+        ));
+        const targetVal = @((double)Model.TargetValue);
+        const dailyVel = @((double)(Model.Forecast?.PredictedDailyVelocity ?? 0));
+        const projIso = '@(Model.Forecast?.ProjectedCompletionDate?.ToString("yyyy-MM-dd") ?? "")';
+        const optDays = @(Model.Forecast?.OptimisticCompletionDate.HasValue == true && Model.Forecast?.ProjectedCompletionDate.HasValue == true ? Math.Abs((Model.Forecast.ProjectedCompletionDate.Value - Model.Forecast.OptimisticCompletionDate.Value).TotalDays) : 0);
+
+        function fmtShortDate(d) {
+            return d.toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
+        }
+
+        let chartInstance = null;
+        function draw() {
+            const c = window.StreaklyUI.getChartColors();
+            const labels = rawActual.map(p => p.date);
+            const actualSeries = rawActual.map(p => p.val);
+            const lastVal = actualSeries.length ? actualSeries[actualSeries.length - 1] : @((double)Model.CurrentValue);
+            const lastDate = rawActual.length ? new Date(rawActual[rawActual.length - 1].iso + 'T00:00:00') : new Date();
+
+            if (!labels.length) {
+                labels.push(fmtShortDate(lastDate));
+                actualSeries.push(@((double)Model.CurrentValue));
+            }
+
+            const projSeries = new Array(labels.length - 1).fill(null);
+            projSeries.push(lastVal);
+            const upperSeries = [...projSeries];
+            const lowerSeries = [...projSeries];
+
+            if (dailyVel > 0 && lastVal < targetVal) {
+                const steps = 3;
+                const remaining = targetVal - lastVal;
+                const endDate = projIso ? new Date(projIso + 'T00:00:00') : new Date(lastDate.getTime() + (remaining / dailyVel) * 86400000);
+                const totalMs = Math.max(86400000 * 3, endDate.getTime() - lastDate.getTime());
+                const spreadFactor = Math.min(0.28, Math.max(0.08, optDays / 45));
+
+                for (let s = 1; s <= steps; s++) {
+                    const frac = s / steps;
+                    const projected = Math.min(targetVal, Number((lastVal + remaining * frac).toFixed(2)));
+                    const stepDate = new Date(lastDate.getTime() + totalMs * frac);
+                    labels.push(fmtShortDate(stepDate));
+                    actualSeries.push(null);
+                    projSeries.push(projected);
+                    upperSeries.push(Math.min(targetVal, Number((projected * (1 + spreadFactor * frac)).toFixed(2))));
+                    lowerSeries.push(Math.max(lastVal, Number((projected * (1 - spreadFactor * frac)).toFixed(2))));
+                }
+            }
+
+            chartInstance?.destroy();
+            chartInstance = new Chart(canvas, {
+                type: 'line',
+                data: {
+                    labels,
+                    datasets: [
+                        {
+                            label: 'Upper range',
+                            data: upperSeries,
+                            borderColor: 'transparent',
+                            backgroundColor: 'rgba(245, 158, 11, 0.14)',
+                            pointRadius: 0,
+                            fill: '+1',
+                            tension: 0.3
+                        },
+                        {
+                            label: 'Lower range',
+                            data: lowerSeries,
+                            borderColor: 'transparent',
+                            pointRadius: 0,
+                            fill: false,
+                            tension: 0.3
+                        },
+                        {
+                            label: 'Actual',
+                            data: actualSeries,
+                            borderColor: c.data,
+                            backgroundColor: c.data,
+                            borderWidth: 2.2,
+                            pointRadius: 3,
+                            tension: 0.25
+                        },
+                        {
+                            label: 'Forecast',
+                            data: projSeries,
+                            borderColor: c.warning,
+                            borderDash: [6, 4],
+                            borderWidth: 2,
+                            pointRadius: 3,
+                            tension: 0.25
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: true,
+                            labels: {
+                                filter: item => item.text === 'Actual' || item.text === 'Forecast',
+                                color: c.text,
+                                boxWidth: 10,
+                                font: { size: 11 }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: { color: c.text, font: { size: 10 }, maxTicksLimit: 6 }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            suggestedMax: targetVal,
+                            grid: { color: c.grid },
+                            ticks: { color: c.text, font: { size: 10 } }
+                        }
+                    }
+                }
+            });
+        }
+
+        draw();
+        window.addEventListener('streakly:themechange', draw);
+    })();
 </script>
+}
 
 <style>
-    .category-badge {
-        font-size: 0.75rem;
-        padding: 0.25rem 0.5rem;
-        border-radius: 0.375rem;
-        font-weight: 500;
-        background-color: var(--gray-100);
-        color: var(--gray-700);
-    }
-
-        .category-badge[data-category="health"] {
-            background-color: #dcfce7;
-            color: #166534;
-        }
-
-        .category-badge[data-category="career"] {
-            background-color: #dbeafe;
-            color: #1e40af;
-        }
-
-        .category-badge[data-category="finance"] {
-            background-color: #fef3c7;
-            color: #92400e;
-        }
-
-        .category-badge[data-category="fitness"] {
-            background-color: #fce7f3;
-            color: #be185d;
-        }
-
-        .category-badge[data-category="education"] {
-            background-color: #e0e7ff;
-            color: #3730a3;
-        }
-
-        .category-badge[data-category="hobby"] {
-            background-color: #f3e8ff;
-            color: #6b21a8;
-        }
-
-        .category-badge[data-category="travel"] {
-            background-color: #ecfdf5;
-            color: #047857;
-        }
-
-        .category-badge[data-category="relationship"] {
-            background-color: #fef2f2;
-            color: #dc2626;
-        }
-
-    .status-badge {
-        font-size: 0.75rem;
-        padding: 0.25rem 0.5rem;
-        border-radius: 0.375rem;
-        font-weight: 500;
-    }
-
-    .status-completed {
-        background-color: #dcfce7;
-        color: #166534;
-    }
-
-    .status-active {
-        background-color: #dbeafe;
-        color: #1e40af;
-    }
-
-    .status-overdue {
-        background-color: #fef2f2;
-        color: #dc2626;
-    }
-
     .progress-timeline {
         max-height: 400px;
         overflow-y: auto;

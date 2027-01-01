@@ -70,11 +70,17 @@ namespace HabitGoalTrackerApp.Controllers
             var stats = await _journalService.GetJournalStatsAsync(userId);
             var userTags = await _journalService.GetUserTagsAsync(userId);
 
+            var embedModel = _aiStatus.EmbeddingModel ?? string.Empty;
+            var isDedicatedEmbed = embedModel.Contains("embed", StringComparison.OrdinalIgnoreCase)
+                || embedModel.Contains("bge", StringComparison.OrdinalIgnoreCase)
+                || embedModel.Contains("minilm", StringComparison.OrdinalIgnoreCase);
+
             ViewBag.CurrentPage = page;
             ViewBag.SearchTerm = search;
             ViewBag.SelectedTag = tag;
             ViewBag.SemanticSearch = semantic;
             ViewBag.AiStatus = _aiStatus;
+            ViewBag.NeedsDedicatedEmbedModel = _aiStatus.IsEmbeddingConfigured && !isDedicatedEmbed;
             ViewBag.UserTags = userTags;
             ViewBag.Stats = stats;
 

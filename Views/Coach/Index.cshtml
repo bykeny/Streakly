@@ -3,56 +3,70 @@
 @using HabitGoalTrackerApp.Services.AI
 
 @{
-    ViewData["Title"] = "AI Habit Coach";
+    ViewData["Title"] = "Coach";
     var conversations = ViewBag.Conversations as List<CoachConversation> ?? new();
     var active = ViewBag.ActiveConversation as CoachConversation;
     var aiStatus = ViewBag.AiStatus as AiStatusInfo;
+    var isOnline = aiStatus?.IsChatConfigured == true;
     var jsonOpts = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+
+    string HumanToolLabel(string? toolName, string? fallback) => toolName switch
+    {
+        "get_today_habits" => "Checked today's habits",
+        "get_habit_risk_scores" => "Reviewed skip patterns",
+        "search_journal_semantically" => "Searched your journal",
+        "get_goal_forecasts" => "Checked goal pace",
+        "propose_habit_check_in" => "Suggested a check-in",
+        "propose_new_habit" => "Suggested a new habit",
+        _ => string.IsNullOrWhiteSpace(fallback) ? "Checked your data" : fallback
+    };
 }
 
-<div class="row g-3 coach-shell">
-    <!-- Sidebar -->
+<div class="row g-3">
+    <!-- Conversations Sidebar (collapsible on mobile so chat stays first!) -->
     <div class="col-lg-3">
-        <div class="card h-100">
-            <div class="card-header d-flex justify-content-between align-items-center py-3">
-                <span class="fw-semibold"><i class="fa-solid fa-comments me-2"></i>Chats</span>
-                <a asp-controller="Coach" asp-action="Index" class="btn btn-sm btn-light">
-                    <i class="fa-solid fa-plus me-1"></i>New
-                </a>
-            </div>
-            <div class="card-body p-2 d-flex flex-column">
-                <div class="mb-2 px-2">
-                    @if (aiStatus?.IsChatConfigured == true)
-                    {
-                        <span class="badge bg-success-subtle text-success border border-success-subtle w-100 text-start py-2">
-                            <i class="fa-solid fa-circle-check me-1"></i>@aiStatus.ProviderName · @aiStatus.ChatModel
-                        </span>
-                    }
-                    else
-                    {
-                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle w-100 text-start py-2">
-                            <i class="fa-solid fa-circle-info me-1"></i>Offline ML.NET Fallback Mode
-                        </span>
-                    }
+        <div class="d-flex d-lg-none justify-content-between align-items-center mb-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#coachHistoryCollapse" aria-expanded="false" aria-controls="coachHistoryCollapse">
+                <i class="fa-regular fa-clock" aria-hidden="true"></i>
+                <span>Past chats</span>
+            </button>
+            <a asp-controller="Coach" asp-action="Index" class="btn btn-sm btn-primary">
+                <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                <span>New chat</span>
+            </a>
+        </div>
+
+        <div class="collapse d-lg-block" id="coachHistoryCollapse">
+            <div class="bento-card p-3 d-flex flex-column coach-chats-panel">
+                <div class="d-none d-lg-flex justify-content-between align-items-center mb-3">
+                    <span class="fw-semibold small" style="color: var(--text-primary);">Past chats</span>
+                    <a asp-controller="Coach" asp-action="Index" class="btn btn-sm btn-outline-secondary">
+                        <i class="fa-solid fa-plus" aria-hidden="true"></i><span>New</span>
+                    </a>
                 </div>
 
-                <div class="list-group list-group-flush flex-grow-1 overflow-auto" style="max-height: 520px;">
+                <div class="d-flex flex-column gap-1 flex-grow-1 overflow-auto" id="conversationList">
                     @if (!conversations.Any())
                     {
-                        <div class="text-muted small text-center py-4">No conversations yet. Ask your coach anything!</div>
+                        <div class="text-center py-4 small" id="noConversationsMsg" style="color: var(--text-muted);">
+                            Your conversations will appear here.
+                        </div>
                     }
                     @foreach (var conv in conversations)
                     {
                         var isSelected = active?.Id == conv.Id;
-                        <div class="list-group-item d-flex align-items-center justify-content-between px-2 py-2 @(isSelected ? "active" : "")">
+                        <div class="d-flex align-items-center justify-content-between px-2 py-2 rounded-3 conv-item @(isSelected ? "selected" : "")"
+                             data-conv-id="@conv.Id"
+                             style="background: @(isSelected ? "var(--coach-soft)" : "transparent"); border: 1px solid @(isSelected ? "var(--coach-border)" : "transparent");">
                             <a asp-controller="Coach" asp-action="Index" asp-route-id="@conv.Id"
-                               class="text-decoration-none text-truncate flex-grow-1 small @(isSelected ? "text-white fw-semibold" : "text-body")">
+                               class="text-decoration-none text-truncate flex-grow-1 small fw-medium"
+                               style="color: @(isSelected ? "var(--text-primary)" : "var(--text-secondary)");">
                                 @conv.Title
                             </a>
-                            <form asp-controller="Coach" asp-action="Delete" asp-route-id="@conv.Id" method="post" class="ms-1">
+                            <form asp-controller="Coach" asp-action="Delete" asp-route-id="@conv.Id" method="post" class="ms-2 flex-shrink-0">
                                 @Html.AntiForgeryToken()
-                                <button type="submit" class="btn btn-sm p-0 border-0 bg-transparent @(isSelected ? "text-white-50" : "text-muted")" title="Delete conversation">
-                                    <i class="fa-solid fa-trash-can fa-xs"></i>
+                                <button type="submit" class="btn btn-sm p-1 border-0 bg-transparent" style="color: var(--text-muted);" title="Delete chat" aria-label="Delete chat">
+                                    <i class="fa-regular fa-trash-can fa-xs" aria-hidden="true"></i>
                                 </button>
                             </form>
                         </div>
@@ -64,26 +78,33 @@
 
     <!-- Main Chat Area -->
     <div class="col-lg-9">
-        <div class="card d-flex flex-column" style="min-height: 640px;">
-            <div class="card-header d-flex justify-content-between align-items-center py-3">
-                <div>
-                    <h5 class="mb-0"><i class="fa-solid fa-wand-magic-sparkles me-2"></i>Streakly AI Coach</h5>
-                    <small class="opacity-75">Grounded in your habits, ML.NET skip-risk scores, goal forecasts &amp; pgvector journal search</small>
+        <div class="bento-card p-0 d-flex flex-column w-100 overflow-hidden coach-studio-card" style="height: calc(100vh - 104px); min-height: 520px;">
+            <div class="px-3 px-sm-4 py-3 d-flex justify-content-between align-items-center gap-2 flex-wrap" style="border-bottom: 1px solid var(--border-subtle);">
+                <div style="min-width: 0; flex: 1 1 0%;">
+                    <h1 class="h6 fw-bold mb-0">Personal Coach</h1>
+                    <div class="small text-truncate" style="color: var(--text-muted);">
+                        Ask about your habits, goals, or journal reflections
+                    </div>
                 </div>
+                <span class="pill @(isOnline ? "pill-success" : "pill-warning") flex-shrink-0" style="font-size: 0.72rem;">
+                    <span style="width: 6px; height: 6px; border-radius: 50%; background: currentColor;" aria-hidden="true"></span>
+                    <span>@(isOnline ? "Online" : "Offline mode")</span>
+                </span>
             </div>
 
-            <div class="card-body flex-grow-1 overflow-auto" id="chatMessages" style="max-height: 490px;">
+            <div class="flex-grow-1 overflow-auto p-3 p-sm-4" id="chatMessages">
                 @if (active == null || !active.Messages.Any())
                 {
-                    <div class="text-center py-5" id="emptyState">
-                        <div class="mb-3 text-primary"><i class="fa-solid fa-wand-magic-sparkles fa-3x"></i></div>
-                        <h4>How can I help you build momentum today?</h4>
-                        <p class="text-muted small mb-4">I can inspect your live ML.NET risk scores, search your journal semantically, forecast goals, and propose check-ins (always asking before changing data).</p>
+                    <div class="text-center py-4 py-sm-5 mx-auto" id="emptyState" style="max-width: 560px;">
+                        <h2 class="h4 fw-bold mb-2">How can I help today?</h2>
+                        <p class="small mb-4" style="color: var(--text-secondary);">
+                            I can check your habits, review goal pace, search past journal entries, and suggest updates — nothing changes until you confirm.
+                        </p>
                         <div class="d-flex flex-wrap justify-content-center gap-2">
-                            <button type="button" class="btn btn-outline-primary btn-sm starter-prompt">Which habit am I most likely to skip today and why?</button>
-                            <button type="button" class="btn btn-outline-primary btn-sm starter-prompt">When did I feel burned out in my journal?</button>
-                            <button type="button" class="btn btn-outline-primary btn-sm starter-prompt">Am I on track for my active goals?</button>
-                            <button type="button" class="btn btn-outline-primary btn-sm starter-prompt">Suggest a new 10-minute evening routine habit</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary starter-prompt">Which habit am I most likely to skip today?</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary starter-prompt">When did I feel stressed in my journal?</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary starter-prompt">Am I on track for my goals?</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary starter-prompt">Suggest a 10-minute evening habit</button>
                         </div>
                     </div>
                 }
@@ -100,14 +121,14 @@
                             : new List<CoachProposedAction>();
 
                         <div class="d-flex mb-3 @(isUser ? "justify-content-end" : "justify-content-start")">
-                            <div class="p-3 rounded-3 @(isUser ? "bg-primary text-white" : "border bg-body-tertiary")" style="max-width: 82%;">
+                            <div class="p-3 rounded-3" style="max-width: 85%; @(isUser ? "background: #2563EB; color: #FFFFFF;" : "background: var(--bg-elevated); border: 1px solid var(--border-subtle); color: var(--text-primary);")">
                                 @if (tools.Any())
                                 {
                                     <div class="d-flex flex-wrap gap-1 mb-2">
                                         @foreach (var t in tools)
                                         {
-                                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle small">
-                                                <i class="fa-solid fa-bolt me-1"></i>@t.DisplayLabel (@t.Summary)
+                                            <span class="pill pill-neutral" style="font-size: 0.72rem;">
+                                                @HumanToolLabel(t.ToolName, t.DisplayLabel)
                                             </span>
                                         }
                                     </div>
@@ -115,12 +136,13 @@
                                 <div class="coach-msg-body">@msg.Content</div>
                                 @foreach (var act in actions)
                                 {
-                                    <div class="mt-2 p-2 rounded border bg-white text-dark">
-                                        <div class="fw-semibold small">@act.Title</div>
-                                        <div class="small text-muted mb-2">@act.Description</div>
-                                        <button type="button" class="btn btn-sm btn-success confirm-action-btn"
+                                    <div class="hitl-card">
+                                        <div class="fw-semibold small mb-1" style="color: var(--text-primary);">@act.Title</div>
+                                        <div class="small mb-2" style="color: var(--text-secondary);">@act.Description</div>
+                                        <button type="button" class="btn btn-sm btn-primary confirm-action-btn"
                                                 data-action='@JsonSerializer.Serialize(act, jsonOpts)'>
-                                            <i class="fa-solid fa-check me-1"></i>Confirm &amp; Apply
+                                            <i class="fa-solid fa-check" aria-hidden="true"></i>
+                                            <span>Confirm</span>
                                         </button>
                                     </div>
                                 }
@@ -130,11 +152,11 @@
                 }
             </div>
 
-            <div class="card-footer bg-transparent p-3 border-top">
+            <div class="p-3" style="border-top: 1px solid var(--border-subtle); background: var(--bg-surface);">
                 <form id="coachForm" class="d-flex gap-2">
-                    <input type="text" id="coachInput" class="form-control" placeholder="Ask about your streaks, skip risks, journal patterns, or goals..." autocomplete="off" required />
-                    <button type="submit" id="coachSendBtn" class="btn btn-primary px-4">
-                        <i class="fa-solid fa-paper-plane"></i>
+                    <input type="text" id="coachInput" class="form-control" placeholder="Ask about your habits, goals, or journal..." autocomplete="off" required />
+                    <button type="submit" id="coachSendBtn" class="btn btn-primary px-3 px-sm-4" aria-label="Send message">
+                        <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>
                     </button>
                 </form>
             </div>
@@ -144,14 +166,24 @@
 
 @section Scripts {
     <script>
-        (function() {
-            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
+        (function () {
+            const csrfToken = window.StreaklyUI.getCsrfToken();
             let conversationId = @(active?.Id.ToString() ?? "null");
 
             const chatMessages = document.getElementById('chatMessages');
+            const convList = document.getElementById('conversationList');
             const form = document.getElementById('coachForm');
             const input = document.getElementById('coachInput');
             const sendBtn = document.getElementById('coachSendBtn');
+
+            const TOOL_LABELS = {
+                get_today_habits: "Checked today's habits",
+                get_habit_risk_scores: "Reviewed skip patterns",
+                search_journal_semantically: "Searched your journal",
+                get_goal_forecasts: "Checked goal pace",
+                propose_habit_check_in: "Suggested a check-in",
+                propose_new_habit: "Suggested a new habit"
+            };
 
             function escapeHtml(text) {
                 const div = document.createElement('div');
@@ -160,20 +192,63 @@
             }
 
             function formatCoachText(text) {
-                let html = escapeHtml(text);
-                // Convert [Journal #123] into clickable journal citation links
-                html = html.replace(/\[Journal #(\d+)\]/g, '<a href="/journal/details/$1" class="badge bg-light text-primary border text-decoration-none">Journal #$1</a>');
-                // Light bold support
-                html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-                html = html.replace(/\n/g, '<br/>');
-                return html;
+                if (!text) return '';
+                const codeBlocks = [];
+                let safe = String(text).replace(/```(?:\w+)?\n([\s\S]*?)```/g, (_, code) => {
+                    const idx = codeBlocks.length;
+                    codeBlocks.push(`<pre class="code-block my-2"><code>${escapeHtml(code.trimEnd())}</code></pre>`);
+                    return `%%CODEBLOCK_${idx}%%`;
+                });
+
+                safe = escapeHtml(safe);
+                safe = safe.replace(/`([^`\n]+)`/g, '<code class="px-1 rounded" style="background: var(--bg-surface); border: 1px solid var(--border-subtle); font-size: 0.85em;">$1</code>');
+                safe = safe.replace(/\[Journal #(\d+)\]/g, '<a href="/journal/details/$1" class="pill pill-coach text-decoration-none" style="font-size: 0.72rem; padding: 1px 8px;">Journal #$1</a>');
+                safe = safe.replace(/^### (.+)$/gm, '<div class="fw-bold mt-2 mb-1">$1</div>');
+                safe = safe.replace(/^## (.+)$/gm, '<div class="fw-bold mt-2 mb-1" style="font-size: 1.02rem;">$1</div>');
+                safe = safe.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+                safe = safe.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+                safe = safe.replace(/^- (.+)$/gm, '<div class="d-flex gap-2 ms-1"><span style="color: var(--coach);">•</span><span>$1</span></div>');
+                safe = safe.replace(/\n/g, '<br/>').replace(/<\/div><br\/>/g, '</div>');
+
+                codeBlocks.forEach((block, i) => {
+                    safe = safe.replace(`%%CODEBLOCK_${i}%%`, block);
+                });
+                return safe;
+            }
+
+            function prependConversationToSidebar(id, titleText) {
+                document.getElementById('noConversationsMsg')?.remove();
+                if (!convList || convList.querySelector(`[data-conv-id="${id}"]`)) return;
+
+                convList.querySelectorAll('.conv-item').forEach(el => {
+                    el.classList.remove('selected');
+                    el.style.background = 'transparent';
+                    el.style.borderColor = 'transparent';
+                    const a = el.querySelector('a');
+                    if (a) a.style.color = 'var(--text-secondary)';
+                });
+
+                const safeTitle = titleText.length > 44 ? titleText.slice(0, 44) + '…' : titleText;
+                const item = document.createElement('div');
+                item.className = 'd-flex align-items-center justify-content-between px-2 py-2 rounded-3 conv-item selected';
+                item.dataset.convId = String(id);
+                item.style.background = 'var(--coach-soft)';
+                item.style.border = '1px solid var(--coach-border)';
+                item.innerHTML = `
+                    <a href="/coach?id=${id}" class="text-decoration-none text-truncate flex-grow-1 small fw-medium" style="color: var(--text-primary);">${escapeHtml(safeTitle)}</a>
+                    <form action="/coach/delete/${id}" method="post" class="ms-2 flex-shrink-0">
+                        <input type="hidden" name="__RequestVerificationToken" value="${escapeHtml(csrfToken)}" />
+                        <button type="submit" class="btn btn-sm p-1 border-0 bg-transparent" style="color: var(--text-muted);" title="Delete chat">
+                            <i class="fa-regular fa-trash-can fa-xs"></i>
+                        </button>
+                    </form>`;
+                convList.prepend(item);
             }
 
             function scrollToBottom() {
                 chatMessages.scrollTop = chatMessages.scrollHeight;
             }
 
-            // Format pre-rendered assistant messages
             document.querySelectorAll('.coach-msg-body').forEach(el => {
                 el.innerHTML = formatCoachText(el.textContent || '');
             });
@@ -203,15 +278,15 @@
                     const data = await res.json();
                     if (data.success) {
                         btn.className = 'btn btn-sm btn-outline-success';
-                        btn.innerHTML = '<i class="fa-solid fa-check-double me-1"></i>Applied';
-                        toastr.success(data.message);
+                        btn.innerHTML = '<i class="fa-solid fa-check"></i><span>Done</span>';
+                        window.StreaklyUI.showToast(data.message || 'Saved', 'success');
                     } else {
                         btn.disabled = false;
-                        toastr.error(data.message || 'Could not apply action.');
+                        window.StreaklyUI.showToast(data.message || 'Could not apply change', 'error');
                     }
                 } catch {
                     btn.disabled = false;
-                    toastr.error('Network error while applying action.');
+                    window.StreaklyUI.showToast('Connection error while saving change', 'error');
                 }
             });
 
@@ -224,19 +299,17 @@
                 input.value = '';
                 sendBtn.disabled = true;
 
-                // User bubble
                 const userWrap = document.createElement('div');
                 userWrap.className = 'd-flex mb-3 justify-content-end';
-                userWrap.innerHTML = `<div class="p-3 rounded-3 bg-primary text-white" style="max-width:82%;">${escapeHtml(message)}</div>`;
+                userWrap.innerHTML = `<div class="p-3 rounded-3" style="max-width:85%; background: #2563EB; color: #FFFFFF;">${escapeHtml(message)}</div>`;
                 chatMessages.appendChild(userWrap);
 
-                // Assistant streaming bubble
                 const botWrap = document.createElement('div');
                 botWrap.className = 'd-flex mb-3 justify-content-start';
                 botWrap.innerHTML = `
-                    <div class="p-3 rounded-3 border bg-body-tertiary" style="max-width:82%;">
+                    <div class="p-3 rounded-3" style="max-width:85%; background: var(--bg-elevated); border: 1px solid var(--border-subtle); color: var(--text-primary);">
                         <div class="d-flex flex-wrap gap-1 mb-2 tool-pills"></div>
-                        <div class="coach-msg-body"><span class="spinner-border spinner-border-sm text-primary"></span> Thinking...</div>
+                        <div class="coach-msg-body"><div class="typing-dots" aria-label="Thinking"><span></span><span></span><span></span></div></div>
                         <div class="action-cards"></div>
                     </div>`;
                 chatMessages.appendChild(botWrap);
@@ -280,24 +353,30 @@
                             const payload = JSON.parse(dataLine);
 
                             if (evType === 'meta' && payload.conversationId) {
+                                const isNew = conversationId !== payload.conversationId;
                                 conversationId = payload.conversationId;
                                 window.history.replaceState({}, '', `/coach?id=${conversationId}`);
+                                if (isNew) {
+                                    prependConversationToSidebar(conversationId, payload.title || message);
+                                }
                             } else if (evType === 'tool') {
+                                const label = TOOL_LABELS[payload.toolName] || payload.displayLabel || 'Checked your data';
                                 const badge = document.createElement('span');
-                                badge.className = 'badge bg-info-subtle text-info-emphasis border border-info-subtle small';
-                                badge.innerHTML = `<i class="fa-solid fa-bolt me-1"></i>${escapeHtml(payload.displayLabel)} (${escapeHtml(payload.summary)})`;
+                                badge.className = 'pill pill-neutral';
+                                badge.style.fontSize = '0.72rem';
+                                badge.textContent = label;
                                 pillsEl.appendChild(badge);
                             } else if (evType === 'token') {
                                 rawText += payload.text || '';
                                 bodyEl.innerHTML = formatCoachText(rawText);
                             } else if (evType === 'action') {
                                 const card = document.createElement('div');
-                                card.className = 'mt-2 p-2 rounded border bg-white text-dark';
+                                card.className = 'hitl-card';
                                 card.innerHTML = `
-                                    <div class="fw-semibold small">${escapeHtml(payload.title)}</div>
-                                    <div class="small text-muted mb-2">${escapeHtml(payload.description)}</div>
-                                    <button type="button" class="btn btn-sm btn-success confirm-action-btn">
-                                        <i class="fa-solid fa-check me-1"></i>Confirm &amp; Apply
+                                    <div class="fw-semibold small mb-1" style="color: var(--text-primary);">${escapeHtml(payload.title)}</div>
+                                    <div class="small mb-2" style="color: var(--text-secondary);">${escapeHtml(payload.description)}</div>
+                                    <button type="button" class="btn btn-sm btn-primary confirm-action-btn">
+                                        <i class="fa-solid fa-check" aria-hidden="true"></i><span>Confirm</span>
                                     </button>`;
                                 card.querySelector('button').dataset.action = JSON.stringify(payload);
                                 actionsEl.appendChild(card);

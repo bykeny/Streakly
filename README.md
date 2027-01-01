@@ -2,7 +2,17 @@
 
 Streakly is an end-to-end **.NET 10 AI Engineering** portfolio application for building better habits, hitting measurable goals, and reflecting through journals — powered by **real ML.NET predictive modeling**, **provider-agnostic GenAI (`Microsoft.Extensions.AI`)**, **PostgreSQL + `pgvector` hybrid semantic RAG**, a **streaming tool-calling Habit Coach**, a **live MCP Server (`/mcp`)**, **.NET Aspire**, **OpenTelemetry GenAI telemetry**, **automated AI evaluations**, and **Terraform v4 Azure IaC**.
 
-<img width="1919" height="954" alt="Streakly Dashboard" src="https://github.com/user-attachments/assets/316b94dd-2d6a-4045-9e42-2ababdf3305a" />
+![Streakly Dashboard](docs/screenshots/dashboard-dark.png)
+
+---
+
+## Screenshots
+
+| Landing Page | Dashboard (Light Mode) |
+| :---: | :---: |
+| ![Streakly Landing Page](docs/screenshots/landing-dark.png) | ![Streakly Dashboard Light Mode](docs/screenshots/dashboard-light.png) |
+| **Goal Completion Forecast** | **Personal Coach** |
+| ![Streakly Goal Completion Forecast](docs/screenshots/goal-forecast.png) | ![Streakly Personal Coach](docs/screenshots/coach-dark.png) |
 
 ---
 
@@ -59,7 +69,7 @@ flowchart TB
 ## Key Capabilities
 
 ### Zero-Friction Live Demo Mode
-Click **"Explore Live Demo (No Sign-Up)"** on the landing or login page to sign straight into *Alex Mercer's* pre-seeded **60-day correlated dataset** (6 habits with realistic weekend/mood drop-off patterns, 4 goals with rich progress time-series, and ~30 journal entries ready for semantic vector search).
+Click **"Try the interactive demo"** on the landing or login page to sign straight into *Alex Mercer's* pre-seeded **60-day correlated dataset** (6 habits with realistic weekend/mood drop-off patterns, 4 goals with rich progress time-series, and ~30 journal entries ready for semantic vector search).
 
 ### Real Predictive ML.NET (`Microsoft.ML` 5.0.1)
 - **Habit Skip-Risk Classifier (`FastTree` / `SDCA Logistic Regression`)**: Trains per user on historical behavioral signals (`DayOfWeek`, `IsWeekend`, `Rolling7DayRate`, `Rolling14DayRate`, `CurrentStreak`, `DaysSinceLastMiss`, `RecentAvgMood`, `HabitAgeDays`), computes real holdout **AUC, F1-Score, Accuracy, and Permutation Feature Importance**, and surfaces live risk badges + explanations on Today's Habits.
@@ -75,7 +85,7 @@ Click **"Explore Live Demo (No Sign-Up)"** on the landing or login page to sign 
 ### Streaming Agentic AI Habit Coach (`/coach`)
 - Token-by-token **Server-Sent Events (SSE)** streaming with live **tool-call pills**.
 - Request-scoped `AIFunction` tools bound securely to the authenticated `userId` (`get_today_habits`, `get_habit_risk_scores`, `search_journal_semantically`, `get_goal_forecasts`).
-- **Human-in-the-Loop Safety**: Mutating tools (`propose_habit_check_in`, `propose_new_habit`) render interactive **"Confirm & Apply"** cards instead of writing directly to the database.
+- **Human-in-the-Loop Safety**: Mutating tools (`propose_habit_check_in`, `propose_new_habit`) render interactive **"Confirm"** cards instead of writing directly to the database.
 - Persisted conversation history (`CoachConversations` / `CoachMessages`) with inline `[Journal #ID]` citations.
 
 ### Streakly MCP Server (`/mcp`) & REST API v1 (`/scalar/v1`)
@@ -142,7 +152,7 @@ docker compose -f docker-compose.dev.yml up --build
 # Include local Ollama container for AI Coach & pgvector semantic search
 AI_PROVIDER=Ollama docker compose -f docker-compose.dev.yml --profile ai up --build
 ```
-Open `http://localhost:5032` and click **Explore Live Demo (No Sign-Up)**.
+Open `http://localhost:5032` and click **Try the interactive demo**.
 
 If running Ollama for the first time, pull the default models:
 ```bash

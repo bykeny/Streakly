@@ -133,7 +133,18 @@ namespace HabitGoalTrackerApp.Services.Implementation
 
             var completedTodayCount = habitsList.Count(h => h.IsScheduledToday && h.IsCompletedToday);
             var longestStreak = habitsList.Count > 0 ? habitsList.Max(h => h.CurrentStreak) : 0;
+            var overallDailyStreak = StreakCalculator.CalculateOverallCurrentStreak(activeHabits, today);
             var weeklyRate = totalScheduledDays > 0 ? (double)totalCompletedDays / totalScheduledDays * 100 : 0;
+
+            var last7DaysRates = new List<DashboardDailyRate>(7);
+            for (int i = 6; i >= 0; i--)
+            {
+                var date = today.AddDays(-i);
+                var scheduledOnDay = activeHabits.Where(h => h.IsScheduledForDate(date)).ToList();
+                var completedOnDay = scheduledOnDay.Count(h => h.Completions.Any(c => c.CompletedDate.Date == date));
+                var rate = scheduledOnDay.Count > 0 ? Math.Round((double)completedOnDay / scheduledOnDay.Count * 100, 1) : 0;
+                last7DaysRates.Add(new DashboardDailyRate(date, rate, completedOnDay, scheduledOnDay.Count));
+            }
 
             var activeGoals = await _goalService.GetActiveGoalsSummaryAsync(userId);
 
@@ -143,7 +154,9 @@ namespace HabitGoalTrackerApp.Services.Implementation
                 TotalHabits = habitsList.Count,
                 CompletedTodayCount = completedTodayCount,
                 CurrentLongestStreak = longestStreak,
+                OverallDailyStreak = overallDailyStreak,
                 WeeklyCompletionRate = Math.Round(weeklyRate, 1),
+                Last7DaysRates = last7DaysRates,
                 TodaysHabits = habitsList.Where(h => h.IsScheduledToday).Take(5).ToList(),
                 ActiveGoals = activeGoals.ToList()
             };

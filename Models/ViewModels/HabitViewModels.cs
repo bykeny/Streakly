@@ -103,13 +103,17 @@ namespace HabitGoalTrackerApp.Models.ViewModels
         public bool IsCompleted { get; set; }
     }
 
+    public record DashboardDailyRate(DateTime Date, double Rate, int Completed, int Scheduled);
+
     public class DashboardViewModel
     {
         public string UserName { get; set; } = string.Empty;
         public int TotalHabits { get; set; }
         public int CompletedTodayCount { get; set; }
         public int CurrentLongestStreak { get; set; }
+        public int OverallDailyStreak { get; set; }
         public double WeeklyCompletionRate { get; set; }
+        public List<DashboardDailyRate> Last7DaysRates { get; set; } = new();
         public List<HabitListViewModel> TodaysHabits { get; set; } = new();
         public List<GoalSummaryViewModel> ActiveGoals { get; set; } = new();
         public WeeklyInsightsViewModel? WeeklyInsights { get; set; }
