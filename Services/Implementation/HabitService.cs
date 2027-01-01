@@ -2,7 +2,9 @@
 using HabitGoalTrackerApp.Models;
 using HabitGoalTrackerApp.Models.ViewModels;
 using HabitGoalTrackerApp.Services.Interfaces;
+using HabitGoalTrackerApp.Services.ML;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace HabitGoalTrackerApp.Services.Implementation
 {
@@ -12,17 +14,20 @@ namespace HabitGoalTrackerApp.Services.Implementation
         private readonly IGoalService _goalService;
         private readonly ILogger<HabitService> _logger;
         private readonly TimeProvider _timeProvider;
+        private readonly IMemoryCache _cache;
 
         public HabitService(
             ApplicationDbContext dbContext,
             IGoalService goalService,
             ILogger<HabitService> logger,
-            TimeProvider timeProvider)
+            TimeProvider timeProvider,
+            IMemoryCache cache)
         {
             _context = dbContext ?? throw new ArgumentNullException(nameof(dbContext));
             _goalService = goalService ?? throw new ArgumentNullException(nameof(goalService));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+            _cache = cache ?? throw new ArgumentNullException(nameof(cache));
         }
 
         public async Task<Habit> CreateHabitAsync(CreateHabitViewModel model, string userId)
@@ -214,6 +219,7 @@ namespace HabitGoalTrackerApp.Services.Implementation
 
             _context.HabitCompletions.Add(completion);
             await _context.SaveChangesAsync();
+            _cache.Remove(MlCacheKeys.HabitRisk(userId, today));
             return true;
         }
 
@@ -241,6 +247,7 @@ namespace HabitGoalTrackerApp.Services.Implementation
 
             _context.HabitCompletions.Remove(completion);
             await _context.SaveChangesAsync();
+            _cache.Remove(MlCacheKeys.HabitRisk(userId, today));
             return true;
         }
 

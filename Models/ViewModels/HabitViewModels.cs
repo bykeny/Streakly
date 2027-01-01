@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore.Metadata.Internal;
+﻿using HabitGoalTrackerApp.Services.ML;
+using Microsoft.EntityFrameworkCore.Metadata.Internal;
 using System.ComponentModel.DataAnnotations;
 
 namespace HabitGoalTrackerApp.Models.ViewModels
@@ -70,6 +71,9 @@ namespace HabitGoalTrackerApp.Models.ViewModels
         public List<bool> Last7Days { get; set; } = new();
         public string RepeatScheduleDisplay { get; set; } = string.Empty;
         public bool IsScheduledToday { get; set; } = true;
+        public int? SkipRiskPercentage { get; set; }
+        public string? SkipRiskLevel { get; set; }
+        public string? SkipRiskReason { get; set; }
     }
 
     public class HabitDetailsViewModel
@@ -88,6 +92,9 @@ namespace HabitGoalTrackerApp.Models.ViewModels
         public List<HabitCompletionDay> CompletionHistory { get; set; } = new();
         public string RepeatScheduleDisplay { get; set; } = string.Empty;
         public bool IsScheduledToday { get; set; } = true;
+        public int? SkipRiskPercentage { get; set; }
+        public string? SkipRiskLevel { get; set; }
+        public string? SkipRiskReason { get; set; }
     }
 
     public class HabitCompletionDay
@@ -106,6 +113,7 @@ namespace HabitGoalTrackerApp.Models.ViewModels
         public List<HabitListViewModel> TodaysHabits { get; set; } = new();
         public List<GoalSummaryViewModel> ActiveGoals { get; set; } = new();
         public WeeklyInsightsViewModel? WeeklyInsights { get; set; }
+        public MlModelTelemetry? MlTelemetry { get; set; }
     }
 
     public class GoalSummaryViewModel

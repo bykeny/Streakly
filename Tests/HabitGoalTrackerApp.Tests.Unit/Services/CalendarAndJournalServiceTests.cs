@@ -3,6 +3,7 @@ using HabitGoalTrackerApp.Data;
 using HabitGoalTrackerApp.Models;
 using HabitGoalTrackerApp.Services.Implementation;
 using HabitGoalTrackerApp.Tests.Unit.Helpers;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HabitGoalTrackerApp.Tests.Unit.Services;
@@ -19,7 +20,7 @@ public class CalendarAndJournalServiceTests : IDisposable
     {
         _context = DbContextHelper.CreateInMemoryContext();
         _calendarService = new CalendarService(_context, TimeProvider.System);
-        _journalService = new JournalService(_context, TimeProvider.System);
+        _journalService = new JournalService(_context, TimeProvider.System, new MemoryCache(new MemoryCacheOptions()));
         _insightsService = new InsightsService(_context, NullLogger<InsightsService>.Instance, TimeProvider.System);
 
         _context.Users.Add(TestDataBuilder.CreateUser(_userId));

@@ -110,8 +110,28 @@
                                         }
                                     </div>
                                     <div class="flex-grow-1">
-                                        <h6 class="mb-1">@habit.Title</h6>
-                                        <small class="text-muted">@habit.RepeatScheduleDisplay</small>
+                                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                                            <h6 class="mb-0">@habit.Title</h6>
+                                            @if (!habit.IsCompletedToday && habit.SkipRiskPercentage.HasValue)
+                                            {
+                                                var badgeClass = habit.SkipRiskLevel switch
+                                                {
+                                                    "High" => "bg-danger-subtle text-danger border border-danger-subtle",
+                                                    "Medium" => "bg-warning-subtle text-warning-emphasis border border-warning-subtle",
+                                                    _ => "bg-success-subtle text-success border border-success-subtle"
+                                                };
+                                                <span class="badge @badgeClass rounded-pill small" title="@habit.SkipRiskReason">
+                                                    <i class="fa-solid fa-brain me-1"></i>@habit.SkipRiskLevel skip risk · @habit.SkipRiskPercentage%
+                                                </span>
+                                            }
+                                        </div>
+                                        <small class="text-muted">
+                                            @habit.RepeatScheduleDisplay
+                                            @if (!habit.IsCompletedToday && !string.IsNullOrEmpty(habit.SkipRiskReason))
+                                            {
+                                                <span class="ms-1">· @habit.SkipRiskReason</span>
+                                            }
+                                        </small>
                                     </div>
                                     <div class="habit-status">
                                         @if (habit.IsCompletedToday)
@@ -125,9 +145,9 @@
                                         }
                                         else
                                         {
-                                            <form asp-controller="habits" asp-action="toggle-completion" method="post" class="d-inline">
+                                            <form asp-controller="Habits" asp-action="ToggleCompletion" method="post" class="d-inline">
                                                 <input type="hidden" name="id" value="@habit.Id" />
-                                                <input type="hidden" name="date" value="@DateTime.Today.ToString("yyyy-MM-dd")" />
+                                                <input type="hidden" name="date" value="@DateTime.UtcNow.ToString("yyyy-MM-dd")" />
                                                 <button type="submit" class="btn btn-sm btn-outline-primary">
                                                     <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="me-1">
                                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
@@ -252,6 +272,88 @@
                                 <p class="mb-0"><strong>@Model.WeeklyInsights.Encouragement</strong></p>
                             </div>
                         }
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- ML.NET Predictive Model Telemetry -->
+@if (Model.MlTelemetry != null)
+{
+    <div class="row mt-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header d-flex justify-content-between align-items-center" style="cursor: pointer;" data-bs-toggle="collapse" data-bs-target="#mlTelemetryCollapse" aria-expanded="false" aria-controls="mlTelemetryCollapse">
+                    <h5 class="card-title mb-0">
+                        <i class="fa-solid fa-microchip me-2"></i>
+                        ML.NET Skip-Risk Model Telemetry
+                    </h5>
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="badge bg-light text-dark">
+                            @(Model.MlTelemetry.UsedFallbackBaseline ? "Baseline Model" : "Personalized Model")
+                        </span>
+                        <i class="fa-solid fa-chevron-down small"></i>
+                    </div>
+                </div>
+                <div class="collapse" id="mlTelemetryCollapse">
+                    <div class="card-body">
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-3 col-6">
+                                <div class="p-3 rounded-3 border text-center">
+                                    <div class="small text-muted">Algorithm</div>
+                                    <div class="fw-semibold small mt-1">@Model.MlTelemetry.AlgorithmName</div>
+                                </div>
+                            </div>
+                            <div class="col-md-3 col-6">
+                                <div class="p-3 rounded-3 border text-center">
+                                    <div class="small text-muted">AUC (ROC)</div>
+                                    <div class="h4 mb-0 text-primary">@Model.MlTelemetry.Auc.ToString("F2")</div>
+                                </div>
+                            </div>
+                            <div class="col-md-2 col-4">
+                                <div class="p-3 rounded-3 border text-center">
+                                    <div class="small text-muted">F1-Score</div>
+                                    <div class="h4 mb-0 text-success">@Model.MlTelemetry.F1Score.ToString("F2")</div>
+                                </div>
+                            </div>
+                            <div class="col-md-2 col-4">
+                                <div class="p-3 rounded-3 border text-center">
+                                    <div class="small text-muted">Accuracy</div>
+                                    <div class="h4 mb-0 text-info">@((Model.MlTelemetry.Accuracy * 100).ToString("F0"))%</div>
+                                </div>
+                            </div>
+                            <div class="col-md-2 col-4">
+                                <div class="p-3 rounded-3 border text-center">
+                                    <div class="small text-muted">Samples</div>
+                                    <div class="h4 mb-0">@Model.MlTelemetry.TrainingSampleCount</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        @if (Model.MlTelemetry.TopFeatures.Any())
+                        {
+                            <h6 class="fw-semibold mb-3">Top Predictive Signals (Feature Importance)</h6>
+                            <div class="row g-2">
+                                @foreach (var feat in Model.MlTelemetry.TopFeatures)
+                                {
+                                    var pct = Math.Clamp((int)Math.Round(feat.Weight * 100), 2, 100);
+                                    <div class="col-md-6">
+                                        <div class="d-flex justify-content-between small mb-1">
+                                            <span>@feat.DisplayName</span>
+                                            <span class="text-muted">@pct%</span>
+                                        </div>
+                                        <div class="progress" style="height: 8px;">
+                                            <div class="progress-bar bg-primary" style="width: @pct%"></div>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                        <div class="small text-muted mt-3">
+                            Last trained: @Model.MlTelemetry.TrainedAtUtc.ToString("MMM dd, yyyy HH:mm") UTC · Historical skip rate: @((Model.MlTelemetry.PositiveSkipRate * 100).ToString("F1"))%
+                        </div>
                     </div>
                 </div>
             </div>

@@ -111,7 +111,7 @@
                                 <a asp-controller="Auth" asp-action="ForgotPassword" class="text-decoration-none fw-semibold" style="color: #667eea;">Forgot password?</a>
                             </div>
 
-                            <div class="d-grid mb-4">
+                            <div class="d-grid mb-3">
                                 <button type="submit" class="btn btn-primary btn-lg">
                                     <i class="fas fa-sign-in-alt me-2"></i>Sign In
                                 </button>
@@ -123,6 +123,13 @@
                                     <a asp-controller="Auth" asp-action="Register" asp-route-returnUrl="@Model.ReturnUrl" class="fw-bold text-decoration-none" style="color: #667eea;">Create one</a>
                                 </p>
                             </div>
+                        </form>
+                        <hr class="my-4" />
+                        <form asp-controller="Auth" asp-action="DemoLogin" method="post" class="d-grid">
+                            @Html.AntiForgeryToken()
+                            <button type="submit" class="btn btn-outline-primary">
+                                <i class="fa-solid fa-wand-magic-sparkles me-2"></i>Explore Live Demo (No Sign-Up)
+                            </button>
                         </form>
                     </section>
                 </div>

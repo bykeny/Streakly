@@ -97,6 +97,14 @@
         </nav>
     </header>
     <div class="container-fluid">
+        @if (User.Identity?.Name == HabitGoalTrackerApp.Data.DemoDataSeeder.DemoEmail)
+        {
+            <div class="alert alert-info alert-dismissible fade show py-2 small d-flex align-items-center mb-3" role="alert">
+                <i class="fa-solid fa-flask me-2"></i>
+                <span><strong>Demo Mode</strong> — Exploring Alex Mercer's 60-day dataset with live ML.NET skip-risk &amp; goal forecasting.</span>
+                <button type="button" class="btn-close py-2" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+        }
         <main role="main" class="pb-3">
             @RenderBody()
         </main>

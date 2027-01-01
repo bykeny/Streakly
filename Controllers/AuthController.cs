@@ -1,3 +1,4 @@
+using HabitGoalTrackerApp.Data;
 using HabitGoalTrackerApp.Models;
 using HabitGoalTrackerApp.Models.ViewModels;
 using Microsoft.AspNetCore.Authentication;
@@ -18,17 +19,20 @@ namespace HabitGoalTrackerApp.Controllers
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly ILogger<AuthController> _logger;
         private readonly IEmailSender _emailSender;
+        private readonly DemoDataSeeder _demoDataSeeder;
 
         public AuthController(
             SignInManager<ApplicationUser> signInManager,
             UserManager<ApplicationUser> userManager,
             ILogger<AuthController> logger,
-            IEmailSender emailSender)
+            IEmailSender emailSender,
+            DemoDataSeeder demoDataSeeder)
         {
             _signInManager = signInManager;
             _userManager = userManager;
             _logger = logger;
             _emailSender = emailSender;
+            _demoDataSeeder = demoDataSeeder;
         }
 
         #region Login
@@ -232,6 +236,22 @@ namespace HabitGoalTrackerApp.Controllers
         #endregion
 
         #region Logout
+
+        // POST: /auth/demo-login
+        [Route("auth/demo-login")]
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DemoLogin()
+        {
+            var demoUser = await _demoDataSeeder.EnsureDemoUserSeededAsync();
+            await _signInManager.SignInAsync(demoUser, isPersistent: false);
+
+            demoUser.LastLoginAt = DateTime.UtcNow;
+            await _userManager.UpdateAsync(demoUser);
+
+            _logger.LogInformation("Demo user signed in.");
+            return RedirectToAction("Index", "Dashboard");
+        }
 
         // POST: /auth/logout
         [Route("auth/logout")]

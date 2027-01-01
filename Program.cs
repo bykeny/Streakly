@@ -2,6 +2,7 @@ using HabitGoalTrackerApp.Data;
 using HabitGoalTrackerApp.Models;
 using HabitGoalTrackerApp.Services.Implementation;
 using HabitGoalTrackerApp.Services.Interfaces;
+using HabitGoalTrackerApp.Services.ML;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
@@ -31,6 +32,7 @@ else if (builder.Environment.IsProduction())
     Console.WriteLine("WARNING: No DATABASE_URL provided. Using in-memory database (data will be lost on restart).");
     builder.Services.AddDbContext<ApplicationDbContext>(options =>
         options.UseInMemoryDatabase("HabitGoalTrackerInMemory"));
+    healthChecksBuilder.AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
 }
 else
 {
@@ -45,6 +47,7 @@ else
 
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddMemoryCache();
 
 // Configure Identity with custom options (no default UI)
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
@@ -99,6 +102,9 @@ builder.Services.AddScoped<ICalendarService, CalendarService>();
 builder.Services.AddScoped<IJournalService, JournalService>();
 builder.Services.AddScoped<IInsightsService, InsightsService>();
 builder.Services.AddScoped<IProfileService, ProfileService>();
+builder.Services.AddScoped<IHabitRiskPredictionService, HabitRiskPredictionService>();
+builder.Services.AddScoped<IGoalForecastService, GoalForecastService>();
+builder.Services.AddScoped<DemoDataSeeder>();
 
 var app = builder.Build();
 

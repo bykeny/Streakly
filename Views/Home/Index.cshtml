@@ -26,10 +26,16 @@ else
                             Start your journey to a better you today.
                         </p>
                         <div class="d-flex gap-3 flex-wrap">
-                            <a asp-controller="Auth" asp-action="Register" class="btn btn-primary btn-lg px-4">
+                            <form asp-controller="Auth" asp-action="DemoLogin" method="post" class="d-inline">
+                                @Html.AntiForgeryToken()
+                                <button type="submit" class="btn btn-primary btn-lg px-4">
+                                    <i class="fa-solid fa-wand-magic-sparkles me-2"></i>Explore Live Demo (No Sign-Up)
+                                </button>
+                            </form>
+                            <a asp-controller="Auth" asp-action="Register" class="btn btn-outline-primary btn-lg px-4">
                                 Get Started Free
                             </a>
-                            <a asp-controller="Auth" asp-action="Login" class="btn btn-outline-primary btn-lg px-4">
+                            <a asp-controller="Auth" asp-action="Login" class="btn btn-link btn-lg px-3 text-decoration-none">
                                 Sign In
                             </a>
                         </div>

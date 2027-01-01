@@ -5,6 +5,7 @@ using HabitGoalTrackerApp.Models.ViewModels;
 using HabitGoalTrackerApp.Services.Implementation;
 using HabitGoalTrackerApp.Services.Interfaces;
 using HabitGoalTrackerApp.Tests.Unit.Helpers;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
@@ -28,7 +29,8 @@ public class HabitServiceTests : IDisposable
             _context,
             _mockGoalService.Object,
             NullLogger<HabitService>.Instance,
-            TimeProvider.System);
+            TimeProvider.System,
+            new MemoryCache(new MemoryCacheOptions()));
 
         var user = TestDataBuilder.CreateUser(_userId);
         _context.Users.Add(user);
